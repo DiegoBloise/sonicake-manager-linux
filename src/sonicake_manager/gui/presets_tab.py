@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 
 from ..i18n import t
 from ..validation import is_valid_name
-from .common import preset_label
+from .common import preset_entry_label, preset_label
 
 
 class PresetsTab(QWidget):
@@ -76,7 +76,7 @@ class PresetsTab(QWidget):
             if label is None:
                 continue
             suffix = f"  {t('presets_empty')}" if not name else ""
-            item = QListWidgetItem(f"{label}  {name}{suffix}")
+            item = QListWidgetItem(f"{preset_entry_label(index, name)}{suffix}")
             item.setData(1, index)  # Qt.UserRole
             self.list.addItem(item)
         if current_index is not None:
@@ -86,6 +86,13 @@ class PresetsTab(QWidget):
     def set_current(self, index: int) -> None:
         label = preset_label(index)
         self.current_label.setText(label or "?")
+        for row in range(self.list.count()):
+            item = self.list.item(row)
+            if item is not None and int(item.data(1)) == index:
+                self.list.setCurrentRow(row)
+                self.list.scrollToItem(item)
+                return
+        self.list.clearSelection()
 
     # -- emitters ---------------------------------------------------------------
 

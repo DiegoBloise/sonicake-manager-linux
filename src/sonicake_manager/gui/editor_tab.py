@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QComboBox,
+    QFrame,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPushButton,
     QScrollArea,
     QSplitter,
@@ -17,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..i18n import t
+from ..validation import is_valid_name, name_filter_hint
 from .common import (
     MODULE_ORDER,
     WheelComboBox,
@@ -25,6 +28,7 @@ from .common import (
     WheelSpinBox,
     effect_catalog,
     effect_params,
+    preset_entry_label,
     preset_label,
     reapply_style,
 )
@@ -334,6 +338,8 @@ class EditorTab(QWidget):
     bpm_changed = Signal(int)
     amp_mode_changed = Signal(bool)  # clone?
     save_requested = Signal()
+    save_target_cancelled = Signal()
+    reset_all_requested = Signal()
     preset_selection_requested = Signal(int, bool)  # index (0-99), factory
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -346,6 +352,10 @@ class EditorTab(QWidget):
         self._preset_names: list[str] = []
         self._loading_presets = False
         self._dirty = False
+        self._save_target_index: int | None = None
+        self._save_target_name = ""
+        self._save_target_pending = False
+        self._tracker = None
 
         self.preset_combo = WheelComboBox()
         self.preset_combo.setObjectName("presetSelect")
@@ -379,8 +389,60 @@ class EditorTab(QWidget):
         self.save_button.setFixedSize(46, 44)
         self.save_button.setIconSize(QSize(30, 30))
         self.save_button.setToolTip(t("editor_save_clean"))
-        self.save_button.clicked.connect(self.save_requested)
+        self.save_button.clicked.connect(self._toggle_save_target)
+
+        self.reset_all_button = QToolButton()
+        self.reset_all_button.setObjectName("resetPresetButton")
+        self.reset_all_button.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        self.reset_all_button.setText("↺")
+        self.reset_all_button.setCursor(Qt.PointingHandCursor)
+        self.reset_all_button.setFixedSize(46, 44)
+        self.reset_all_button.setToolTip(t("editor_reset_all"))
+        self.reset_all_button.clicked.connect(self._reset_all)
+        self.reset_all_button.setEnabled(False)
+
         self._update_save_button()
+
+        # Inline save target: replaces the floppy icon while choosing a slot.
+        self.save_target_panel = QFrame()
+        self.save_target_panel.setObjectName("saveTargetPanel")
+        self.save_target_panel.setVisible(False)
+        target_layout = QHBoxLayout(self.save_target_panel)
+        target_layout.setContentsMargins(0, 0, 0, 0)
+        target_layout.setSpacing(8)
+
+        self.save_slot = WheelComboBox()
+        for slot in range(1, 51):
+            self.save_slot.addItem(preset_entry_label(slot - 1), slot - 1)
+        self.save_slot.currentIndexChanged.connect(self._on_save_slot_changed)
+        self.save_name = QLineEdit()
+        self.save_name.setMaxLength(10)
+        self.save_name.setPlaceholderText(t("presets_name"))
+        self.save_name.setFixedWidth(120)
+        self.save_name.setToolTip(t("editor_save_hint"))
+        self.save_name.returnPressed.connect(self._confirm_save_target)
+
+        self.save_confirm = QPushButton(t("action_save"))
+        self.save_confirm.setCursor(Qt.PointingHandCursor)
+        self.save_confirm.clicked.connect(self._confirm_save_target)
+        self.save_cancel = QPushButton(t("action_cancel"))
+        self.save_cancel.setCursor(Qt.PointingHandCursor)
+        self.save_cancel.clicked.connect(self._hide_save_target)
+
+        buttons = QHBoxLayout()
+        buttons.setContentsMargins(0, 0, 0, 0)
+        buttons.setSpacing(6)
+        buttons.addWidget(self.save_confirm)
+        buttons.addWidget(self.save_cancel)
+        button_host = QWidget()
+        button_host.setLayout(buttons)
+
+        target_layout.addWidget(_field(t("editor_preset_slot"), self.save_slot))
+        target_layout.addWidget(_field(t("presets_name"), self.save_name))
+        target_layout.addWidget(button_host, alignment=Qt.AlignBottom)
+
+        self._save_escape = QShortcut(QKeySequence(Qt.Key_Escape), self.save_target_panel)
+        self._save_escape.activated.connect(self._hide_save_target)
 
         header = QHBoxLayout()
         header.setContentsMargins(0, 0, 0, 0)
@@ -391,6 +453,8 @@ class EditorTab(QWidget):
         header.addWidget(self.volume_label, alignment=Qt.AlignBottom)
         header.addWidget(_field(t("editor_bpm"), self.bpm))
         header.addStretch(1)
+        header.addWidget(self.save_target_panel, alignment=Qt.AlignBottom)
+        header.addWidget(self.reset_all_button, alignment=Qt.AlignBottom)
         header.addWidget(self.save_button, alignment=Qt.AlignBottom)
 
         self.chain = ChainPanel()
@@ -435,16 +499,19 @@ class EditorTab(QWidget):
         try:
             self.preset_combo.blockSignals(True)
             self.preset_combo.clear()
+            self.save_slot.blockSignals(True)
             for index in range(100):
-                label = preset_label(index) or str(index + 1)
-                name = str(names[index]).strip() if index < len(names) else ""
-                self.preset_combo.addItem(f"{label}{f' · {name}' if name else ''}", index)
+                name = str(names[index]) if index < len(names) else ""
+                self.preset_combo.addItem(preset_entry_label(index, name), index)
+                if index < 50:
+                    self.save_slot.setItemText(index, preset_entry_label(index, name))
             if current_index is not None and 0 <= current_index < self.preset_combo.count():
                 self.preset_combo.setCurrentIndex(current_index)
             else:
                 self.preset_combo.setCurrentIndex(-1)
         finally:
             self.preset_combo.blockSignals(False)
+            self.save_slot.blockSignals(False)
             self._loading_presets = False
 
     def set_current(self, index: int | None) -> None:

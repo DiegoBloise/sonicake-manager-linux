@@ -207,3 +207,10 @@ def preset_label(index: int) -> str | None:
     if 50 <= index <= 99:
         return f"F{index - 49:02d}"
     return None
+
+
+def preset_entry_label(index: int, name: str = "") -> str:
+    """List/dropdown label: ``P33 - nome do preset`` (or just ``P33``)."""
+    label = preset_label(index) or str(index + 1)
+    name = str(name).strip()
+    return f"{label} - {name}" if name else label

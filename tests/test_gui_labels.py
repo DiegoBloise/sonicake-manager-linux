@@ -1,0 +1,41 @@
+"""Save-mode labels and names must match what the pedal stores."""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from PySide6.QtWidgets import QApplication
+
+from sonicake_manager.gui.common import preset_entry_label
+from sonicake_manager.gui.editor_tab import EditorTab
+
+
+def test_preset_entry_label():
+    assert preset_entry_label(32, "Meu Tom") == "P33 - Meu Tom"
+    assert preset_entry_label(32, "") == "P33"
+
+
+def test_save_dropdown_shows_names_and_keeps_case():
+    app = QApplication.instance() or QApplication([])
+    del app  # keep the application alive for the widgets
+    editor = EditorTab()
+    editor.setEnabled(True)  # normally enabled by MainWindow after connecting
+    names = ["" for _ in range(100)]
+    names[32] = "Meu Tom"
+    editor.set_presets(names, 32)
+
+    assert editor.save_slot.itemText(32) == "P33 - Meu Tom"
+    assert editor.preset_combo.itemText(32) == "P33 - Meu Tom"
+
+    editor.show_save_target()
+    assert editor.save_name.text() == "Meu Tom"
+
+    names[17] = "Outro Slot"
+    editor.set_presets(names, 32)
+    editor.save_slot.setCurrentIndex(17)
+    assert editor.save_name.text() == "Meu Tom"  # changing slot keeps the edited name
+
+    editor.save_name.setText("outro Nome")
+    editor.save_confirm.click()
+    assert editor.save_target() == (17, "outro Nome")

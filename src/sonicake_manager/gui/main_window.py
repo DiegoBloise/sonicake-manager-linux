@@ -36,6 +36,9 @@ from .presets_tab import PresetsTab
 from .slots_tab import SlotsTab
 from .theme import ThemeCustomDialog, mood_keys, mood_label, theme_keys, theme_label, theme_manager
 
+# The device can answer a write with a notification instead of a bare ACK.
+_SUCCESS_STATUSES = {"ack", "preset-saved", "preset-modified"}
+
 
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
@@ -46,6 +49,8 @@ class MainWindow(QMainWindow):
         self.dev: SonicakeDevice | None = None
         self.current_index: int | None = None
         self._preset_names: list[str] = []
+        self._pending_preset_selection: tuple[int, bool] | None = None
+        self._changes = ChangeTracker()
         self.theme = theme_manager()
 
         # -- toolbar -----------------------------------------------------------
@@ -129,7 +134,9 @@ class MainWindow(QMainWindow):
         self.editor.bpm_changed.connect(self._on_bpm_changed)
         self.editor.amp_mode_changed.connect(self._on_amp_mode_changed)
         self.editor.save_requested.connect(self._on_save_from_editor)
+        self.editor.save_target_cancelled.connect(self._on_save_target_cancelled)
         self.editor.preset_selection_requested.connect(self._on_editor_preset_selected)
+        self.editor.set_change_tracker(self._changes)
 
         self.presets.select_requested.connect(self._on_select_preset)
         self.presets.save_requested.connect(self._on_save_preset)
@@ -477,16 +484,23 @@ class MainWindow(QMainWindow):
                 QMessageBox.StandardButton.No,
             )
             if answer == QMessageBox.StandardButton.Cancel:
+                self._pending_preset_selection = None
                 self.editor.set_current(self.current_index)
                 return
-            if answer == QMessageBox.StandardButton.Yes and not self._save_editor_buffer():
-                self.editor.set_current(self.current_index)
-                return
-        number = index - 50 + 1 if factory else index + 1
-        with self._busy(t("status_writing")):
-            ack = dev.select_preset(number, factory=factory)
-        self._ack(ack)
-        self._on_refresh_after_select(index)
+            if answer == QMessageBox.StandardButton.Yes:
+                if self.current_index is None or self.current_index >= 50:
+                    # Factory slots are read-only: let the user pick a user slot
+                    # before continuing with the requested preset change.
+                    self._pending_preset_selection = (index, factory)
+                    self.editor.set_current(self.current_index)
+                    self.editor.show_save_target()
+                    return
+                if not self._save_editor_buffer():
+                    self._pending_preset_selection = None
+                    self.editor.set_current(self.current_index)
+                    return
+        self._pending_preset_selection = None
+        self._apply_preset_selection(index, factory)
 
     def _on_save_preset(self, name: str, slot: int) -> None:
         dev = self._require_device()
@@ -495,8 +509,9 @@ class MainWindow(QMainWindow):
         with self._busy(t("status_writing")):
             ack = dev.save_preset(name, slot)
         self._ack(ack)
-        if ack == "ack":
+        if ack in {"ack", "preset-saved"}:
             self._set_status(t("presets_saved", name=name, slot=slot))
+            self._changes.accept()
         self._sync_unsaved()
 
     # -- globals -------------------------------------------------------------------
