@@ -78,6 +78,8 @@ class MainWindow(QMainWindow):
 
         # Push the gear to the far right of the toolbar.
         spacer = QWidget()
+        spacer.setObjectName("toolbarSpacer")
+        spacer.setStyleSheet("background: transparent;")
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         toolbar.addWidget(spacer)
 

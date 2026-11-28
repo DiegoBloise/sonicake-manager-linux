@@ -6,7 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from PySide6.QtCore import QSettings
-from PySide6.QtWidgets import QApplication, QComboBox, QToolBar, QToolButton
+from PySide6.QtWidgets import QApplication, QComboBox, QToolBar, QToolButton, QWidget
 
 from sonicake_manager.gui.main_window import MainWindow
 from sonicake_manager.gui.settings_dialog import SettingsDialog
@@ -43,6 +43,8 @@ def test_gear_replaces_toolbar_theme_controls():
     gear = window.findChild(QToolButton, "settingsButton")
     assert gear is not None
     assert gear.toolTip() == t("action_settings")
+    spacer = window.findChild(QWidget, "toolbarSpacer")
+    assert spacer is not None and "transparent" in spacer.styleSheet()
     toolbar_combos = [
         combo
         for toolbar in window.findChildren(QToolBar)
