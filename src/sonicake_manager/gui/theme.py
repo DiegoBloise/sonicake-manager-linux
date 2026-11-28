@@ -553,6 +553,7 @@ def stylesheet(palette: ThemePalette) -> str:
             min-width: 42px;
         }}
         QLabel#pedalName {{ color: {c('text')}; font-weight: {weight}; font-size: 12px; }}
+        QLabel#pedalName[modified="true"] {{ color: {c('accent')}; }}
         QLabel#pedalEffect {{ color: {c('muted')}; font-size: 11px; }}
         QLabel#led {{
             background: transparent;

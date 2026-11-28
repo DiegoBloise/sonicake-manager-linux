@@ -305,6 +305,8 @@ class PedalWidget(QFrame):
         self.module = module
         self._on = False
         self._selected = False
+        self._modified = False
+        self._base_tooltip = ""
         self.setObjectName("pedal")
         self.setProperty("module", module)
         self.setProperty("on", False)
@@ -425,6 +427,23 @@ class PedalWidget(QFrame):
     def on(self) -> bool:
         return self._on
 
+    def set_modified(self, modified: bool) -> None:
+        """Mark this pedal as having unsaved edits."""
+        modified = bool(modified)
+        if self._modified == modified:
+            return
+        self._modified = modified
+        self._apply_modified()
+
+    def _apply_modified(self) -> None:
+        text = f"{self.module} · {module_label(self.module)}"
+        self.name.setText(text + ("  •" if self._modified else ""))
+        self.name.setProperty("modified", self._modified)
+        reapply_style(self.name)
+        suffix = f" — {t('editor_pedal_modified')}" if self._modified else ""
+        self.setToolTip(self._base_tooltip + suffix)
+        self._content.layout().invalidate()
+
     def _on_switch(self, checked: bool) -> None:
         self.toggle_requested.emit(self.module, checked)
 
@@ -456,10 +475,11 @@ class PedalWidget(QFrame):
         effect = self.led.graphicsEffect()
         if isinstance(effect, QGraphicsDropShadowEffect):
             effect.setEnabled(self._on)
-        self.setToolTip(
+        self._base_tooltip = (
             f"{module_label(self.module)} — {effect_name or '–'} "
             f"({t('editor_on') if self._on else t('editor_off')})"
         )
+        self._apply_modified()
         reapply_style(self)
         for widget in (self.led, self.switch):
             reapply_style(widget)
@@ -473,6 +493,7 @@ class PedalWidget(QFrame):
             effect.setColor(led_glow)
         self.glyph.update()
         reapply_style(self)
+        reapply_style(self.name)
         reapply_style(self.led)
         reapply_style(self.switch)
 
@@ -650,6 +671,9 @@ class ChainPanel(QScrollArea):
             metrics = pedal.name.fontMetrics()
             candidates = [
                 metrics.horizontalAdvance(pedal.name.text()),
+                # Reserve space for the unsaved dot so pedals never resize
+                # when an edit is made or undone.
+                metrics.horizontalAdvance(pedal.name.text() + "  •"),
                 metrics.horizontalAdvance(pedal.effect_name.text()),
             ]
             names = [name for _, name in effect_catalog(module)]

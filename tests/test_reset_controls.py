@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QApplication
 
 from sonicake_manager.gui.change_tracker import ChangeTracker
 from sonicake_manager.gui.editor_tab import EditorTab
+from sonicake_manager.i18n import t
 
 STATE = {
     "presetVolume": 15,
@@ -191,6 +192,30 @@ def test_edits_survive_switching_to_another_pedal_and_back():
     assert rows[0].reset_button.isEnabled()
     assert editor.detail.reset_all_button.isEnabled()
     assert tracker.dirty()
+
+
+def test_pedal_shows_unsaved_indicator_only_while_modified():
+    editor, tracker = _editor_with_snapshot()
+    pedal = editor.chain.pedals["FX1"]
+    assert "•" not in pedal.name.text()
+
+    rows = {row.alg_id: row for row in editor.detail.rows}
+    rows[0].set_value(18)
+    rows[0].value_changed.emit(18)
+    assert "•" in pedal.name.text()
+    assert pedal.name.property("modified") is True
+    assert t("editor_pedal_modified") in pedal.toolTip()
+
+    editor._on_pedal_selected("DLY")
+    assert "•" in pedal.name.text()  # survives the panel rebuild
+    assert "•" not in editor.chain.pedals["DLY"].name.text()
+
+    editor._on_pedal_selected("FX1")
+    rows = {row.alg_id: row for row in editor.detail.rows}
+    rows[0].set_value(15)
+    rows[0].value_changed.emit(15)
+    assert "•" not in pedal.name.text()
+    assert not tracker.dirty()
 
 
 def test_effect_can_be_restored_from_module_button():
