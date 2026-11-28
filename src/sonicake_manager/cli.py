@@ -23,6 +23,7 @@ from pathlib import Path
 
 from .backup import BackupError, build_backup, dumps_backup
 from .device import SonicakeDevice, DeviceError
+from .logging_setup import LOGGER, setup_logging
 from .preset_file import apply_export, build_export, dumps_export, loads_export, preset_index_from_raw
 from .transport import AlsaSequencerTransport, TransportError, find_devices, list_devices
 from .validation import is_valid_name

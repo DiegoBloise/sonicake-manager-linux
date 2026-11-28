@@ -23,9 +23,12 @@ from PySide6.QtWidgets import (
 from .. import __version__
 from ..device import SonicakeDevice, DeviceError
 from ..i18n import set_language, t
+from ..logging_setup import LOGGER, setup_logging
 from ..preset_file import build_export, dumps_export, preset_index_from_raw
 from ..transport import AlsaSequencerTransport, TransportError, find_devices, list_devices
+from ..validation import is_valid_name
 from .about_tab import AboutTab
+from .change_tracker import ChangeTracker
 from .common import WheelComboBox, preset_label
 from .editor_tab import EditorTab
 from .globals_tab import GlobalsTab
@@ -210,6 +213,8 @@ class MainWindow(QMainWindow):
         return self.dev
 
     def _ack(self, status: str) -> None:
+        if status not in _SUCCESS_STATUSES:
+            LOGGER.warning("device command returned %s", status)
         self._set_status(t("ack_generic", status=status))
 
     # -- connect / disconnect ----------------------------------------------------
@@ -224,6 +229,7 @@ class MainWindow(QMainWindow):
                 self.dev = SonicakeDevice(AlsaSequencerTransport(self._selected_port()))
                 self._reload_all()
         except (TransportError, DeviceError, ValueError) as exc:
+            LOGGER.error("connect failed: %s", exc)
             self.dev = None
             self._set_status(t("status_error", message=str(exc)))
             QMessageBox.critical(self, t("app_title"), t("err_device", message=str(exc)))
@@ -351,7 +357,9 @@ class MainWindow(QMainWindow):
         with self._busy(t("status_reading")):
             try:
                 state = self.dev.state()
-            except DeviceError:
+            except (DeviceError, ValueError) as exc:
+                LOGGER.warning("state refresh after effect failed: %s", exc)
+                self._set_status(t("status_error", message=str(exc)))
                 return
         raw = self.dev.preset_number_raw() if self.dev else b""
         index = None
@@ -502,12 +510,14 @@ class MainWindow(QMainWindow):
                 try:
                     dev.set_global(key, value)
                 except (KeyError, DeviceError) as exc:
+                    LOGGER.error("global setting %s failed: %s", key, exc)
                     self._set_status(t("status_error", message=str(exc)))
                     return
         self._on_refresh_globals()
 
 
 def main() -> int:
+    setup_logging()
     app = QApplication(sys.argv)
     app.setApplicationName("sonicake-manager")
     app.setOrganizationName("sonicake-manager")

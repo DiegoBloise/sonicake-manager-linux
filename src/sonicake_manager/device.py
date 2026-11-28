@@ -15,6 +15,7 @@ from .decode import (
     is_preset_modified,
     is_preset_saved,
 )
+from .logging_setup import LOGGER
 from .protocol import REQUESTS, PacketReassembler, parse_frame
 from . import writes as _writes
 

@@ -663,6 +663,14 @@ def stylesheet(palette: ThemePalette) -> str:
             color: {c('muted')};
             border-color: {c('border')};
         }}
+        QPlainTextEdit#logView {{
+            background: {c('surface')};
+            color: {c('muted')};
+            border: {line};
+            border-radius: {small}px;
+            font-family: "DejaVu Sans Mono", monospace;
+            font-size: 11px;
+        }}
         QToolTip {{
             background: {c('surface_alt')};
             color: {c('text')};
