@@ -105,3 +105,19 @@ The wire format (uniform nibble expansion, CRC-8/SMBUS, BLE-style `8080` header)
 MIT. See [LICENSE](LICENSE).
 
 This project is independent and not affiliated with Sonicake.
+
+## Screenshots
+
+The current-preset editor in different themes, captured from a Pocket Master:
+
+![Metal Riff theme](docs/screenshots/editor-metal-aggressive.png)
+
+![Midnight Neon theme](docs/screenshots/editor-midnight.png)
+
+![Cyber PM theme](docs/screenshots/editor-cyber-soft.png)
+
+![Jazz Lounge theme](docs/screenshots/editor-jazz-retro.png)
+
+![Punk Magenta theme](docs/screenshots/editor-punk-balanced.png)
+
+![Sonicake Classic theme](docs/screenshots/editor-classic.png)
