@@ -200,9 +200,16 @@ class MainWindow(QMainWindow):
     def _refresh_ports(self) -> None:
         current = self.port_combo.currentData() if self.port_combo.count() else None
         self.port_combo.clear()
-        for port in list_devices():
+        try:
+            ports = list_devices()
+            matches = find_devices()
+        except TransportError as exc:
+            # The GUI must still open on machines without an ALSA sequencer
+            # (e.g. CI); the user can retry after connecting the device.
+            LOGGER.warning("could not list MIDI ports: %s", exc)
+            return
+        for port in ports:
             self.port_combo.addItem(f"{port.client}:{port.port}  {port.name}", port)
-        matches = find_devices()
         preferred = matches[0] if matches else None
         index = -1
         for i in range(self.port_combo.count()):
@@ -216,7 +223,8 @@ class MainWindow(QMainWindow):
 
     def _on_refresh_ports(self) -> None:
         self._refresh_ports()
-        self._set_status(t("action_refresh"))
+        message = t("action_refresh") if self.port_combo.count() else t("err_no_device")
+        self._set_status(message)
 
     def _selected_port(self):
         return self.port_combo.currentData()
