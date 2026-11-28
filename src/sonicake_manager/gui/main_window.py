@@ -318,17 +318,27 @@ class MainWindow(QMainWindow):
         dev = self._require_device()
         if dev is None:
             return
-        with self._busy(t("status_reading")):
-            ir_names = dev.ir_name_list()
-            clone_names = dev.clone_name_list()
+        try:
+            with self._busy(t("status_reading")):
+                ir_names = dev.ir_name_list()
+                clone_names = dev.clone_name_list()
+        except (DeviceError, ValueError) as exc:
+            LOGGER.error("slot-name refresh failed: %s", exc)
+            self._set_status(t("status_error", message=str(exc)))
+            return
         self.slots.load(ir_names, clone_names)
 
     def _on_refresh_globals(self) -> None:
         dev = self._require_device()
         if dev is None:
             return
-        with self._busy(t("status_reading")):
-            glob = dev.globals()
+        try:
+            with self._busy(t("status_reading")):
+                glob = dev.globals()
+        except (DeviceError, ValueError) as exc:
+            LOGGER.error("globals refresh failed: %s", exc)
+            self._set_status(t("status_error", message=str(exc)))
+            return
         self.globals_tab.load_globals(glob)
 
     def _on_export_preset(self) -> None:
@@ -442,39 +452,82 @@ class MainWindow(QMainWindow):
         with self._busy(t("status_reading")):
             try:
                 state = self.dev.state()
-            except DeviceError:
+            except (DeviceError, ValueError) as exc:
+                LOGGER.warning("state read failed after selecting slot %s: %s", index, exc)
+                self.current_index = index
+                self.editor.set_current(index)
+                self.presets.set_current(index)
+                self._set_status(t("status_error", message=str(exc)))
                 return
         self.current_index = index
         self.editor.load_state(state, preset_label(index))
+        self._changes.capture(state)
         self.editor.set_current(index)
         self.presets.set_current(index)
         self._sync_unsaved()
 
-    def _save_editor_buffer(self) -> bool:
-        """Persist the edit buffer into the slot currently being edited."""
+    def _save_editor_buffer(self, index: int | None = None, name: str | None = None) -> bool:
+        """Persist the edit buffer; default target is the slot currently edited."""
         dev = self._require_device()
         if dev is None:
             return False
-        index = self.current_index
+        if index is None:
+            index = self.current_index
         if index is None or not 0 <= index <= 49:
             QMessageBox.warning(self, t("app_title"), t("editor_factory_save"))
             return False
-        name = (
-            self._preset_names[index].strip()
+        name = (str(name) if name else "") or (
+            str(self._preset_names[index])
             if index < len(self._preset_names)
             else ""
         ) or (preset_label(index) or f"P{index + 1:02d}")
+        if not name.strip() or not is_valid_name(name):
+            LOGGER.error("invalid preset name rejected: %r", name)
+            self._set_status(t("editor_save_invalid_name"))
+            return False
         with self._busy(t("status_writing")):
             ack = dev.save_preset(name, index + 1)
-        if ack != "ack":
+        if ack not in {"ack", "preset-saved"}:
+            LOGGER.error("save to slot %d failed: %s", index + 1, ack)
             self._set_status(t("status_error", message=str(ack)))
             return False
+        self._preset_names[index] = name
+        self.current_index = index
+        self.editor.set_presets(self._preset_names, index)
+        self.presets.set_names(self._preset_names, index)
         self._set_status(t("presets_saved", name=name, slot=index + 1))
+        self._changes.accept()
         self._set_unsaved(False)
         return True
 
     def _on_save_from_editor(self) -> None:
-        self._save_editor_buffer()
+        index, name = self.editor.save_target()
+        previous = self.current_index
+        if not self._save_editor_buffer(index, name):
+            return
+        pending = self._pending_preset_selection
+        self._pending_preset_selection = None
+        if pending is not None:
+            # Finish the preset change that triggered this save.
+            self._apply_preset_selection(*pending)
+        elif previous != index:
+            # Save-as: select the new user slot on the device as well.
+            self._apply_preset_selection(index, False)
+        self._set_unsaved(False)
+
+    def _on_save_target_cancelled(self) -> None:
+        self._pending_preset_selection = None
+
+    def _apply_preset_selection(self, index: int, factory: bool) -> None:
+        """Select a preset on the device without another save prompt."""
+        dev = self._require_device()
+        if dev is None:
+            return
+        number = index - 50 + 1 if factory else index + 1
+        with self._busy(t("status_writing")):
+            ack = dev.select_preset(number, factory=factory)
+        self._ack(ack)
+        self._on_refresh_after_select(index)
 
     def _on_editor_preset_selected(self, index: int, factory: bool) -> None:
         """Switch presets from the editor, offering to save pending edits."""
