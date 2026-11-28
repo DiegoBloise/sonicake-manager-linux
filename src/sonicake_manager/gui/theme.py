@@ -456,6 +456,18 @@ def stylesheet(palette: ThemePalette) -> str:
             padding: 5px 10px;
         }}
         QToolBar QToolButton:hover, QPushButton:hover {{ border-color: {c('accent')}; }}
+        QToolButton#settingsButton {{
+            background: transparent;
+            color: {c('muted')};
+            border: none;
+            border-radius: {small}px;
+            padding: 0 4px;
+            font-size: 22px;
+        }}
+        QToolButton#settingsButton:hover {{
+            color: {c('glow')};
+            background: {c('accent_soft')};
+        }}
         QPushButton:checked {{ background: {c('accent_soft')}; border-color: {c('accent')}; }}
         QPushButton:disabled, QToolButton:disabled {{ color: {c('muted')}; background: {c('surface')}; }}
         QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit {{

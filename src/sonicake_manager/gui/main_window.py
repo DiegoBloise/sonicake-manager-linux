@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, QTimer
+from PySide6.QtCore import Qt, QSettings, QTimer
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QApplication,
@@ -13,9 +13,11 @@ from PySide6.QtWidgets import (
     QLabel,
     QMainWindow,
     QMessageBox,
+    QSizePolicy,
     QStatusBar,
     QTabWidget,
     QToolBar,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -34,7 +36,8 @@ from .editor_tab import EditorTab
 from .globals_tab import GlobalsTab
 from .presets_tab import PresetsTab
 from .slots_tab import SlotsTab
-from .theme import ThemeCustomDialog, mood_keys, mood_label, theme_keys, theme_label, theme_manager
+from .settings_dialog import SettingsDialog
+from .theme import theme_manager
 
 # The device can answer a write with a notification instead of a bare ACK.
 _SUCCESS_STATUSES = {"ack", "preset-saved", "preset-modified"}
@@ -70,29 +73,21 @@ class MainWindow(QMainWindow):
         toolbar.addAction(self.refresh_ports_action)
         toolbar.addAction(self.connect_action)
         toolbar.addAction(self.export_action)
-        toolbar.addSeparator()
-        toolbar.addWidget(QLabel(t("theme_label")))
-        self.theme_combo = WheelComboBox()
-        for key in theme_keys():
-            self.theme_combo.addItem(theme_label(key), key)
-        theme_index = self.theme_combo.findData(self.theme.key)
-        if theme_index >= 0:
-            self.theme_combo.setCurrentIndex(theme_index)
-        self.theme_combo.currentIndexChanged.connect(self._on_theme_selected)
-        toolbar.addWidget(self.theme_combo)
-        toolbar.addWidget(QLabel(t("theme_style")))
-        self.mood_combo = WheelComboBox()
-        for key in mood_keys():
-            self.mood_combo.addItem(mood_label(key), key)
-        mood_index = self.mood_combo.findData(self.theme.mood)
-        if mood_index >= 0:
-            self.mood_combo.setCurrentIndex(mood_index)
-        self.mood_combo.currentIndexChanged.connect(self._on_mood_selected)
-        toolbar.addWidget(self.mood_combo)
-        self.customize_action = QAction(t("theme_customize"), self)
-        self.customize_action.triggered.connect(self._on_customize_theme)
-        toolbar.addAction(self.customize_action)
+
+        # Push the gear to the far right of the toolbar.
+        spacer = QWidget()
+        spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        toolbar.addWidget(spacer)
+
+        self.settings_button = QToolButton()
+        self.settings_button.setObjectName("settingsButton")
+        self.settings_button.setText("⚙")
+        self.settings_button.setToolTip(t("action_settings"))
+        self.settings_button.setCursor(Qt.PointingHandCursor)
+        self.settings_button.clicked.connect(self._open_settings)
+        toolbar.addWidget(self.settings_button)
         self.addToolBar(toolbar)
+        self._settings_dialog: SettingsDialog | None = None
 
         quit_action = QAction("Quit", self)
         quit_action.setShortcut("Ctrl+Q")
@@ -152,16 +147,13 @@ class MainWindow(QMainWindow):
 
     # -- theme ---------------------------------------------------------------
 
-    def _on_theme_selected(self, _index: int) -> None:
-        key = str(self.theme_combo.currentData())
-        self.theme.set_key(key)
-
-    def _on_mood_selected(self, _index: int) -> None:
-        key = str(self.mood_combo.currentData())
-        self.theme.set_mood(key)
-
-    def _on_customize_theme(self) -> None:
-        ThemeCustomDialog(self.theme, self).exec()
+    def _open_settings(self) -> None:
+        """Show the gear menu; keeping it open lets themes be previewed live."""
+        if self._settings_dialog is None:
+            self._settings_dialog = SettingsDialog(self.theme, self)
+        self._settings_dialog.show()
+        self._settings_dialog.raise_()
+        self._settings_dialog.activateWindow()
 
     def _on_theme_changed(self) -> None:
         self.editor.refresh_theme()
