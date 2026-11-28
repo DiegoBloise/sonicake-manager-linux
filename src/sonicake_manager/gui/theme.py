@@ -656,6 +656,20 @@ def stylesheet(palette: ThemePalette) -> str:
             padding: 0 6px;
         }}
         QComboBox#presetSelect {{ min-width: 150px; }}
+        QToolButton#presetGroupButton {{
+            background: {c('surface')};
+            color: {c('muted')};
+            border: {line};
+            border-radius: {small}px;
+            padding: 3px 8px;
+            min-width: 62px;
+            font-size: 11px;
+        }}
+        QToolButton#presetGroupButton:checked {{
+            color: {c('glow')};
+            background: {c('accent_soft')};
+            border-color: {c('accent')};
+        }}
         QToolButton#savePresetButton {{
             background: {c('surface')};
             color: {c('muted')};

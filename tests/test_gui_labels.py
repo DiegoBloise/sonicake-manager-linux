@@ -26,16 +26,30 @@ def test_left_combo_is_named_preset_and_groups_factory():
     assert t("editor_preset_label") in captions
     assert t("editor_preset_slot") in captions  # only the save panel keeps "Slot"
 
-    editor.set_presets(["" for _ in range(100)], 32)
+    names = ["" for _ in range(100)]
+    names[32] = "Meu Tom"
+    names[70] = "Fabrica"
+    editor.set_presets(names, 32)
     combo = editor.preset_combo
-    assert combo.count() == 101
-    assert combo.itemData(50) is None  # separator between the two groups
-    assert combo.itemData(51) == 50
-    assert combo.itemData(100) == 99
+    assert combo.count() == 50
+    assert combo.itemData(0) == 0
+    assert combo.itemData(49) == 49
     assert combo.currentData() == 32
+    assert combo.itemText(32) == "P33 - Meu Tom"
+    assert editor.preset_group_button.text() == t("editor_preset_user")
+
+    editor.preset_group_button.click()
+    assert combo.count() == 50
+    assert combo.itemData(0) == 50
+    assert combo.itemData(49) == 99
+    assert combo.itemText(20) == "F21 - Fabrica"
+    assert editor.preset_group_button.text() == t("editor_preset_factory")
 
     editor.set_current(99)
     assert combo.currentData() == 99
+    editor.set_current(10)
+    assert not editor.preset_group_button.isChecked()
+    assert combo.currentData() == 10
 
 
 def test_save_mode_hides_floppy_and_global_reset():

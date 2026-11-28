@@ -426,6 +426,24 @@ class EditorTab(QWidget):
         self.preset_combo.setObjectName("presetSelect")
         self.preset_combo.setMinimumWidth(150)
         self.preset_combo.currentIndexChanged.connect(self._on_preset_index)
+
+        self.preset_group_button = QToolButton()
+        self.preset_group_button.setObjectName("presetGroupButton")
+        self.preset_group_button.setCheckable(True)
+        self.preset_group_button.setCursor(Qt.PointingHandCursor)
+        self.preset_group_button.toggled.connect(self._on_preset_group_toggled)
+        self._preset_factory = False
+        self._current_preset_index: int | None = None
+        self._update_preset_group_button()
+
+        preset_row = QHBoxLayout()
+        preset_row.setContentsMargins(0, 0, 0, 0)
+        preset_row.setSpacing(6)
+        preset_row.addWidget(self.preset_combo, stretch=1)
+        preset_row.addWidget(self.preset_group_button)
+        preset_host = QWidget()
+        preset_host.setLayout(preset_row)
+
         self.amp_mode = WheelComboBox()
         self.amp_mode.addItem(t("editor_amp_normal"), False)
         self.amp_mode.addItem(t("editor_amp_clone"), True)
@@ -511,7 +529,7 @@ class EditorTab(QWidget):
 
         header = QHBoxLayout()
         header.setContentsMargins(0, 0, 0, 0)
-        header.addWidget(_field(t("editor_preset_label"), self.preset_combo))
+        header.addWidget(_field(t("editor_preset_label"), preset_host))
         header.addSpacing(10)
         header.addWidget(_field(t("editor_amp_mode"), self.amp_mode))
         header.addWidget(_field(t("editor_volume"), self.volume))
@@ -561,42 +579,74 @@ class EditorTab(QWidget):
         index = int(data)
         self.preset_selection_requested.emit(index, index >= 50)
 
-    @staticmethod
-    def _preset_row(index: int) -> int:
-        """Row in the combo for a preset index (a separator precedes factory)."""
-        return index if index < 50 else index + 1
+    def _update_preset_group_button(self) -> None:
+        factory = self._preset_factory
+        button = self.preset_group_button
+        button.blockSignals(True)
+        button.setChecked(factory)
+        button.blockSignals(False)
+        button.setText(t("editor_preset_factory" if factory else "editor_preset_user"))
 
-    def set_presets(self, names: list[str], current_index: int | None = None) -> None:
-        """Populate the preset dropdown with user and factory groups."""
-        self._preset_names = list(names)
+    def _fill_preset_combo(self, current_index: int | None) -> None:
+        """Show one group of 50 presets; item data stays the absolute index."""
         self._loading_presets = True
         try:
             self.preset_combo.blockSignals(True)
             self.preset_combo.clear()
-            self.save_slot.blockSignals(True)
-            for index in range(100):
-                name = str(names[index]) if index < len(names) else ""
+            start = 50 if self._preset_factory else 0
+            for index in range(start, start + 50):
+                name = (
+                    str(self._preset_names[index])
+                    if index < len(self._preset_names)
+                    else ""
+                )
                 self.preset_combo.addItem(preset_entry_label(index, name), index)
-                if index < 50:
-                    self.save_slot.setItemText(index, preset_entry_label(index, name))
-            self.preset_combo.insertSeparator(50)
-            if current_index is not None and 0 <= current_index < 100:
-                self.preset_combo.setCurrentIndex(self._preset_row(current_index))
+            if current_index is not None and start <= current_index < start + 50:
+                self.preset_combo.setCurrentIndex(current_index - start)
             else:
                 self.preset_combo.setCurrentIndex(-1)
         finally:
             self.preset_combo.blockSignals(False)
-            self.save_slot.blockSignals(False)
             self._loading_presets = False
+        self._update_preset_group_button()
+
+    def _on_preset_group_toggled(self, factory: bool) -> None:
+        if bool(factory) == self._preset_factory:
+            return
+        self._preset_factory = bool(factory)
+        self._fill_preset_combo(self._current_preset_index)
+
+    def set_presets(self, names: list[str], current_index: int | None = None) -> None:
+        """Populate the preset dropdowns with names from the device."""
+        self._preset_names = list(names)
+        self._current_preset_index = current_index
+        if current_index is not None and 0 <= current_index < 100:
+            self._preset_factory = current_index >= 50
+        self.save_slot.blockSignals(True)
+        try:
+            for index in range(50):
+                name = str(names[index]) if index < len(names) else ""
+                self.save_slot.setItemText(index, preset_entry_label(index, name))
+        finally:
+            self.save_slot.blockSignals(False)
+        self._fill_preset_combo(current_index)
 
     def set_current(self, index: int | None) -> None:
         """Update the highlighted preset without emitting a selection request."""
         if index is None or not 0 <= index < 100:
             return
+        self._current_preset_index = index
+        factory = index >= 50
+        if factory != self._preset_factory:
+            self._preset_factory = factory
+            self._fill_preset_combo(index)
+            return
         self._loading_presets = True
         try:
-            self.preset_combo.setCurrentIndex(self._preset_row(index))
+            self.preset_combo.blockSignals(True)
+            self.preset_combo.setCurrentIndex(index - (50 if factory else 0))
         finally:
+            self.preset_combo.blockSignals(False)
             self._loading_presets = False
 
     def set_dirty(self, dirty: bool) -> None:
@@ -898,6 +948,7 @@ class EditorTab(QWidget):
         self.chain.refresh_theme()
         self.detail.refresh_theme()
         reapply_style(self.preset_combo)
+        reapply_style(self.preset_group_button)
         self._update_save_button()
 
     # -- populate / clear ----------------------------------------------------
