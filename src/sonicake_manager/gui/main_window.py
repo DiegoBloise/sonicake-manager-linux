@@ -53,6 +53,8 @@ class MainWindow(QMainWindow):
         self.current_index: int | None = None
         self._preset_names: list[str] = []
         self._pending_preset_selection: tuple[int, bool] | None = None
+        # Last preset visited in each group; used when switching User/Factory.
+        self._last_preset_index: dict[bool, int] = {False: 0, True: 50}
         self._changes = ChangeTracker()
         self.theme = theme_manager()
 
@@ -180,6 +182,11 @@ class MainWindow(QMainWindow):
         # restored), so the local snapshot is the source of truth here.
         self._set_unsaved(self._changes.dirty())
 
+    def _remember_preset(self, index: int | None) -> None:
+        """Track the last preset used in each group for group switches."""
+        if index is not None and 0 <= index < 100:
+            self._last_preset_index[index >= 50] = index
+
     def _busy(self, text: str):
         from .common import busy_cursor
 
@@ -281,6 +288,7 @@ class MainWindow(QMainWindow):
             index = None
         # Reflect the slot already selected on the pedal in both browsers.
         self.current_index = index
+        self._remember_preset(index)
         self.editor.load_state(state, preset_label(index) if index is not None else None)
         self._changes.capture(state)
         names = self.dev.preset_names()
@@ -464,11 +472,13 @@ class MainWindow(QMainWindow):
             except (DeviceError, ValueError) as exc:
                 LOGGER.warning("state read failed after selecting slot %s: %s", index, exc)
                 self.current_index = index
+                self._remember_preset(index)
                 self.editor.set_current(index)
                 self.presets.set_current(index)
                 self._set_status(t("status_error", message=str(exc)))
                 return
         self.current_index = index
+        self._remember_preset(index)
         self.editor.load_state(state, preset_label(index))
         self._changes.capture(state)
         self.editor.set_current(index)
@@ -502,6 +512,7 @@ class MainWindow(QMainWindow):
             return False
         self._preset_names[index] = name
         self.current_index = index
+        self._remember_preset(index)
         self.editor.set_presets(self._preset_names, index)
         self.presets.set_names(self._preset_names, index)
         self._set_status(t("presets_saved", name=name, slot=index + 1))
@@ -516,11 +527,9 @@ class MainWindow(QMainWindow):
             return
         pending = self._pending_preset_selection
         self._pending_preset_selection = None
-        if pending is not None:
-            # Finish the preset change that triggered this save.
-            self._apply_preset_selection(*pending)
-        elif previous != index:
-            # Save-as: select the new user slot on the device as well.
+        if pending is not None or previous != index:
+            # The slot just written wins over the group switch / save-as target:
+            # after saving a factory edit, select the newly saved user preset.
             self._apply_preset_selection(index, False)
         self._set_unsaved(False)
 
@@ -539,8 +548,9 @@ class MainWindow(QMainWindow):
         self._on_refresh_after_select(index)
 
     def _on_editor_preset_group_requested(self, factory: bool) -> None:
-        """Switch to the first preset of the chosen user/factory group."""
-        self._on_editor_preset_selected(50 if factory else 0, factory)
+        """Switch back to the last preset used in the chosen group."""
+        index = self._last_preset_index.get(bool(factory), 50 if factory else 0)
+        self._on_editor_preset_selected(index, bool(factory))
 
     def _on_editor_preset_selected(self, index: int, factory: bool) -> None:
         """Switch presets from the editor, offering to save pending edits."""
