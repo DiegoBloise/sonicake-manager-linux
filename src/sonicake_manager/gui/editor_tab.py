@@ -426,7 +426,7 @@ class EditorTab(QWidget):
 
         self.preset_combo = WheelComboBox()
         self.preset_combo.setObjectName("presetSelect")
-        self.preset_combo.setMinimumWidth(150)
+        self.preset_combo.setMinimumWidth(130)
         self.preset_combo.currentIndexChanged.connect(self._on_preset_index)
 
         self.user_preset_button = QToolButton()

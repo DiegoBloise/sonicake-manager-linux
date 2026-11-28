@@ -655,14 +655,14 @@ def stylesheet(palette: ThemePalette) -> str:
             font-weight: {weight};
             padding: 0 6px;
         }}
-        QComboBox#presetSelect {{ min-width: 150px; }}
+        QComboBox#presetSelect {{ min-width: 130px; }}
         QToolButton#userPresetButton,
         QToolButton#factoryPresetButton {{
             background: {c('surface')};
             color: {c('muted')};
             border: {line};
-            padding: 3px 8px;
-            min-width: 54px;
+            padding: 3px 5px;
+            min-width: 42px;
             font-size: 11px;
         }}
         QToolButton#userPresetButton {{
