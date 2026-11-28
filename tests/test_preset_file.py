@@ -53,6 +53,44 @@ def test_loads_export_rejects_bad_files():
         loads_export('{"format": "sonicake-manager-preset", "version": 99, "state": {}}')
 
 
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"moduleStates": []},
+        {"moduleStates": {"NOPE": True}},
+        {"selectedEffects": {"DRV": 7}},
+        {"parameters": {"DRV": {"Gain": "loud"}}},
+        {"parameters": {"DRV": []}},
+        {"signalChain": "NR-DRV"},
+        {"signalChain": ["NR", 7]},
+        {"cloneMode": "maybe"},
+        {"presetVolume": "loud"},
+        {"footswitchFS1": "DRV"},
+    ],
+)
+def test_loads_export_rejects_unusable_state(changes):
+    state = sample_state()
+    state.update(changes)
+    text = dumps_export(build_export(state, slot_index=None, name=None))
+    with pytest.raises(PresetFileError):
+        loads_export(text)
+
+
+def test_loads_export_requires_something_to_replay():
+    text = dumps_export(
+        build_export(
+            {"presetBpm": 120, "footswitchFS1": ["DRV"]}, slot_index=None, name=None
+        )
+    )
+    with pytest.raises(PresetFileError, match="no importable"):
+        loads_export(text)
+
+
+def test_loads_export_allows_partial_state():
+    text = dumps_export(build_export({"presetVolume": 60}, slot_index=None, name=None))
+    assert loads_export(text)["state"] == {"presetVolume": 60}
+
+
 def test_slot_label_and_raw_index():
     assert slot_label(0) == "P01"
     assert slot_label(49) == "P50"

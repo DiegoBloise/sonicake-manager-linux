@@ -26,7 +26,13 @@ from .. import __version__
 from ..device import SonicakeDevice, DeviceError
 from ..i18n import set_language, t
 from ..logging_setup import LOGGER, setup_logging
-from ..preset_file import build_export, dumps_export, preset_index_from_raw
+from ..preset_file import (
+    apply_export,
+    build_export,
+    dumps_export,
+    loads_export,
+    preset_index_from_raw,
+)
 from ..transport import AlsaSequencerTransport, TransportError, find_devices, list_devices
 from ..validation import is_valid_name
 from .about_tab import AboutTab
@@ -68,13 +74,9 @@ class MainWindow(QMainWindow):
         self.refresh_ports_action.triggered.connect(self._on_refresh_ports)
         self.connect_action = QAction(t("action_connect"), self)
         self.connect_action.triggered.connect(self._on_toggle_connect)
-        self.export_action = QAction(t("action_export"), self)
-        self.export_action.setEnabled(False)
-        self.export_action.triggered.connect(self._on_export_preset)
         toolbar.addWidget(self.port_combo)
         toolbar.addAction(self.refresh_ports_action)
         toolbar.addAction(self.connect_action)
-        toolbar.addAction(self.export_action)
 
         # Push the gear to the far right of the toolbar.
         spacer = QWidget()
@@ -134,6 +136,8 @@ class MainWindow(QMainWindow):
         self.editor.amp_mode_changed.connect(self._on_amp_mode_changed)
         self.editor.save_requested.connect(self._on_save_from_editor)
         self.editor.save_target_cancelled.connect(self._on_save_target_cancelled)
+        self.editor.import_requested.connect(self._on_import_preset)
+        self.editor.export_requested.connect(self._on_export_preset)
         self.editor.preset_selection_requested.connect(self._on_editor_preset_selected)
         self.editor.preset_group_requested.connect(self._on_editor_preset_group_requested)
         self.editor.bulk_reset_requested.connect(self._on_bulk_reset)
@@ -257,7 +261,7 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, t("app_title"), t("err_device", message=str(exc)))
             return
         self.connect_action.setText(t("action_disconnect"))
-        self.export_action.setEnabled(True)
+        self.editor.set_preset_file_enabled(True)
         self.editor.setEnabled(True)
         self.presets.setEnabled(True)
         self.slots.setEnabled(True)
@@ -269,7 +273,7 @@ class MainWindow(QMainWindow):
                 self.dev.close()
         finally:
             self.dev = None
-            self.export_action.setEnabled(False)
+            self.editor.set_preset_file_enabled(False)
             self.editor.setEnabled(False)
             self.presets.setEnabled(False)
             self.slots.setEnabled(False)
@@ -385,6 +389,52 @@ class MainWindow(QMainWindow):
             return
         Path(path).write_text(dumps_export(data), encoding="utf-8")
         self._set_status(t("status_export_saved", path=path))
+
+    def _on_import_preset(self) -> None:
+        dev = self._require_device()
+        if dev is None:
+            return
+        path, _selected = QFileDialog.getOpenFileName(
+            self, t("action_import"), "", "JSON (*.json)"
+        )
+        if not path:
+            return
+        try:
+            data = loads_export(Path(path).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:  # PresetFileError is a ValueError
+            LOGGER.warning("preset import rejected: %s", exc)
+            message = t("err_import_invalid", message=str(exc))
+            self._set_status(message)
+            QMessageBox.warning(self, t("action_import"), message)
+            return
+        answer = QMessageBox.question(self, t("action_import"), t("confirm_import"))
+        if answer is not QMessageBox.StandardButton.Yes:
+            return
+        try:
+            with self._busy(t("status_writing")):
+                report = apply_export(dev, data)
+                state = dev.state()
+        except (DeviceError, ValueError) as exc:
+            LOGGER.error("preset import failed: %s", exc)
+            self._set_status(t("status_error", message=str(exc)))
+            QMessageBox.critical(self, t("app_title"), t("status_error", message=str(exc)))
+            return
+        # Re-read the edit buffer so the UI shows what the pedal actually
+        # accepted; keep the pre-import state as the reset reference.
+        self.editor.load_state(
+            state, preset_label(self.current_index) if self.current_index is not None else None
+        )
+        self._changes.set_current_from_state(state)
+        self._sync_unsaved()
+        for detail in report.get("skipped", []):
+            LOGGER.info("preset import skipped: %s", detail)
+        self._set_status(
+            t(
+                "status_import_applied",
+                count=len(report.get("applied", [])),
+                skipped=len(report.get("skipped", [])),
+            )
+        )
 
     # -- editor writes ----------------------------------------------------------
 

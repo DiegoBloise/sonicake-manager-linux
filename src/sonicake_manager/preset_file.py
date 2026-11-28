@@ -21,6 +21,16 @@ from .decode import MODULE_IDS
 FORMAT = "sonicake-manager-preset"
 VERSION = 1
 MODULE_ORDER = ["NR", "FX1", "DRV", "AMP", "IR", "EQ", "FX2", "DLY", "RVB"]
+# At least one of these must be present for a file to be importable.  BPM and
+# footswitch data are exported for reference but are not written to the pedal.
+REPLAYABLE_KEYS = (
+    "cloneMode",
+    "selectedEffects",
+    "parameters",
+    "moduleStates",
+    "signalChain",
+    "presetVolume",
+)
 
 
 class PresetFileError(ValueError):
@@ -62,6 +72,68 @@ def dumps_export(data: dict[str, Any]) -> str:
     return json.dumps(data, indent=2, ensure_ascii=False, sort_keys=False) + "\n"
 
 
+def _validate_import_state(state: dict[str, Any]) -> None:
+    """Reject files whose replayable fields cannot be interpreted."""
+    if not any(key in state for key in REPLAYABLE_KEYS):
+        raise PresetFileError("no importable preset data in 'state'")
+
+    for key in ("moduleStates", "selectedEffects", "parameters"):
+        value = state.get(key)
+        if value is None:
+            continue
+        if not isinstance(value, dict):
+            raise PresetFileError(f"state.{key} must be an object")
+        for name, item in value.items():
+            if not isinstance(name, str) or name not in MODULE_IDS:
+                raise PresetFileError(f"state.{key}.{name}: unknown module")
+            if key == "selectedEffects" and not isinstance(item, str):
+                raise PresetFileError(f"state.selectedEffects.{name} must be a string")
+            if key != "parameters":
+                continue
+            if not isinstance(item, dict):
+                raise PresetFileError(f"state.parameters.{name} must be an object")
+            for param, number in item.items():
+                try:
+                    float(number)
+                except (TypeError, ValueError) as exc:
+                    raise PresetFileError(
+                        f"state.parameters.{name}.{param} must be numeric"
+                    ) from exc
+
+    chain = state.get("signalChain")
+    if chain is not None and (
+        not isinstance(chain, list) or not all(isinstance(part, str) for part in chain)
+    ):
+        raise PresetFileError("state.signalChain must be a list of module names")
+
+    clone = state.get("cloneMode")
+    if clone is not None and not isinstance(clone, (bool, int)) and str(clone).strip().lower() not in {
+        "true",
+        "false",
+        "1",
+        "0",
+        "yes",
+        "no",
+        "on",
+        "off",
+    }:
+        raise PresetFileError("state.cloneMode must be a boolean")
+
+    for key in ("presetVolume", "presetBpm"):
+        value = state.get(key)
+        if value is None:
+            continue
+        try:
+            float(value)
+        except (TypeError, ValueError) as exc:
+            raise PresetFileError(f"state.{key} must be numeric") from exc
+
+    for key in ("footswitchFS1", "footswitchFS2"):
+        value = state.get(key)
+        if value is not None and not isinstance(value, list):
+            raise PresetFileError(f"state.{key} must be a list")
+
+
 def loads_export(text: str) -> dict[str, Any]:
     try:
         data = json.loads(text)
@@ -77,12 +149,7 @@ def loads_export(text: str) -> dict[str, Any]:
     if not isinstance(state, dict):
         raise PresetFileError("missing 'state' object")
     # Validate the fields we know how to replay, without requiring all of them.
-    for key in ("moduleStates", "selectedEffects", "parameters"):
-        value = state.get(key)
-        if value is not None and not isinstance(value, dict):
-            raise PresetFileError(f"state.{key} must be an object")
-    if state.get("signalChain") is not None and not isinstance(state["signalChain"], list):
-        raise PresetFileError("state.signalChain must be a list")
+    _validate_import_state(state)
     return data
 
 

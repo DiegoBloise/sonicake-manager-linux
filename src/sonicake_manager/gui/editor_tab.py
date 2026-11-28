@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -396,6 +396,34 @@ def _floppy_icon(dirty: bool) -> QIcon:
     return QIcon(pixmap)
 
 
+def _transfer_icon(importing: bool) -> QIcon:
+    """Draw an arrow into (import) or out of (export) a tray."""
+    palette = theme_manager().palette
+    color = palette.color("muted")  # match the clean save button
+    size = 28
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.transparent)
+
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pen = QPen(color, 2)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    painter.setPen(pen)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    if importing:
+        painter.drawLine(QPointF(14, 5), QPointF(14, 19))
+        painter.drawLine(QPointF(9, 14), QPointF(14, 19))
+        painter.drawLine(QPointF(19, 14), QPointF(14, 19))
+    else:
+        painter.drawLine(QPointF(14, 20), QPointF(14, 6))
+        painter.drawLine(QPointF(9, 11), QPointF(14, 6))
+        painter.drawLine(QPointF(19, 11), QPointF(14, 6))
+    painter.drawLine(QPointF(5, 23), QPointF(23, 23))
+    painter.end()
+    return QIcon(pixmap)
+
+
 class EditorTab(QWidget):
     """The current-preset editor."""
 
@@ -407,6 +435,8 @@ class EditorTab(QWidget):
     amp_mode_changed = Signal(bool)  # clone?
     save_requested = Signal()
     save_target_cancelled = Signal()
+    import_requested = Signal()
+    export_requested = Signal()
     reset_all_requested = Signal()
     # "" = whole preset; otherwise the module to restore. One request per click.
     bulk_reset_requested = Signal(str)
@@ -489,6 +519,26 @@ class EditorTab(QWidget):
         self.bpm.setToolTip(t("editor_bpm_note"))
         self.bpm.setAttribute(Qt.WidgetAttribute.WA_AlwaysShowToolTips, True)
 
+        self.import_button = QToolButton()
+        self.import_button.setObjectName("importPresetButton")
+        self.import_button.setToolButtonStyle(Qt.ToolButtonIconOnly)
+        self.import_button.setCursor(Qt.PointingHandCursor)
+        self.import_button.setFixedSize(40, 38)
+        self.import_button.setIconSize(QSize(24, 24))
+        self.import_button.setToolTip(t("editor_import_tip"))
+        self.import_button.setEnabled(False)
+        self.import_button.clicked.connect(self.import_requested.emit)
+
+        self.export_button = QToolButton()
+        self.export_button.setObjectName("exportPresetButton")
+        self.export_button.setToolButtonStyle(Qt.ToolButtonIconOnly)
+        self.export_button.setCursor(Qt.PointingHandCursor)
+        self.export_button.setFixedSize(40, 38)
+        self.export_button.setIconSize(QSize(24, 24))
+        self.export_button.setToolTip(t("editor_export_tip"))
+        self.export_button.setEnabled(False)
+        self.export_button.clicked.connect(self.export_requested.emit)
+
         self.save_button = QToolButton()
         self.save_button.setObjectName("savePresetButton")
         self.save_button.setToolButtonStyle(Qt.ToolButtonIconOnly)
@@ -509,6 +559,7 @@ class EditorTab(QWidget):
         self.reset_all_button.setEnabled(False)
 
         self._update_save_button()
+        self._update_transfer_icons()
 
         # Inline save target: replaces the floppy icon while choosing a slot.
         self.save_target_panel = QFrame()
@@ -559,6 +610,9 @@ class EditorTab(QWidget):
         header.addWidget(_field(t("editor_volume"), self.volume))
         header.addWidget(self.volume_label, alignment=Qt.AlignBottom)
         header.addWidget(_field(t("editor_bpm"), self.bpm))
+        header.addSpacing(6)
+        header.addWidget(self.import_button, alignment=Qt.AlignBottom)
+        header.addWidget(self.export_button, alignment=Qt.AlignBottom)
         header.addStretch(1)
         header.addWidget(self.save_target_panel, alignment=Qt.AlignBottom)
         header.addWidget(self.reset_all_button, alignment=Qt.AlignBottom)
@@ -713,6 +767,16 @@ class EditorTab(QWidget):
         self.reset_all_button.setEnabled(self._dirty and self._tracker is not None)
         reapply_style(self.save_button)
         reapply_style(self.reset_all_button)
+
+    def _update_transfer_icons(self) -> None:
+        self.import_button.setIcon(_transfer_icon(True))
+        self.export_button.setIcon(_transfer_icon(False))
+
+    def set_preset_file_enabled(self, enabled: bool) -> None:
+        """Enable the JSON import/export buttons once a device is connected."""
+        enabled = bool(enabled)
+        self.import_button.setEnabled(enabled)
+        self.export_button.setEnabled(enabled)
 
     # -- restore -------------------------------------------------------------
 
@@ -1054,6 +1118,7 @@ class EditorTab(QWidget):
         reapply_style(self.user_preset_button)
         reapply_style(self.factory_preset_button)
         self._update_save_button()
+        self._update_transfer_icons()
 
     # -- populate / clear ----------------------------------------------------
 

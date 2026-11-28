@@ -75,6 +75,11 @@ class ChangeTracker:
         self.baseline.update(self.current)
         self.current.clear()
 
+    def set_current_from_state(self, state: dict) -> bool:
+        """Load device state as current values without changing the baseline."""
+        self.current, self.effects = _flatten(state)
+        return self.dirty()
+
     def reset(self) -> None:
         self.baseline.clear()
         self.current.clear()

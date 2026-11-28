@@ -690,7 +690,9 @@ def stylesheet(palette: ThemePalette) -> str:
             background: {c('accent_soft')};
             border-color: {c('accent')};
         }}
-        QToolButton#savePresetButton {{
+        QToolButton#savePresetButton,
+        QToolButton#importPresetButton,
+        QToolButton#exportPresetButton {{
             background: {c('surface')};
             color: {c('muted')};
             border: {line};

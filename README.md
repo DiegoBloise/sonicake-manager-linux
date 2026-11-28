@@ -62,6 +62,8 @@ pip install git+https://github.com/DiegoBloise/sonicake-manager-linux.git
 
 The GUI starts disconnected; pick your device in the toolbar combo (auto-detected) or set `SONICAKE_MIDI_ADDRESS=24:0`.
 
+Once connected, the two icon buttons beside BPM export the edit buffer to JSON and import a validated JSON file back into it. Import asks for confirmation, replaces the current edit buffer, and leaves the result unsaved until you save a slot.
+
 CLI quick reference:
 
 ```bash
