@@ -7,7 +7,18 @@ from pathlib import Path
 
 from PySide6.QtCore import QSettings, QTimer
 from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QApplication, QComboBox, QFileDialog, QLabel, QMainWindow, QMessageBox, QStatusBar, QTabWidget, QToolBar
+from PySide6.QtWidgets import (
+    QApplication,
+    QFileDialog,
+    QLabel,
+    QMainWindow,
+    QMessageBox,
+    QStatusBar,
+    QTabWidget,
+    QToolBar,
+    QVBoxLayout,
+    QWidget,
+)
 
 from .. import __version__
 from ..device import SonicakeDevice, DeviceError
@@ -15,26 +26,29 @@ from ..i18n import set_language, t
 from ..preset_file import build_export, dumps_export, preset_index_from_raw
 from ..transport import AlsaSequencerTransport, TransportError, find_devices, list_devices
 from .about_tab import AboutTab
-from .common import preset_label
+from .common import WheelComboBox, preset_label
 from .editor_tab import EditorTab
 from .globals_tab import GlobalsTab
 from .presets_tab import PresetsTab
 from .slots_tab import SlotsTab
+from .theme import ThemeCustomDialog, mood_keys, mood_label, theme_keys, theme_label, theme_manager
 
 
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle(t("app_title"))
-        self.setMinimumSize(980, 640)
+        self.setMinimumSize(1080, 680)
 
         self.dev: SonicakeDevice | None = None
         self.current_index: int | None = None
+        self._preset_names: list[str] = []
+        self.theme = theme_manager()
 
         # -- toolbar -----------------------------------------------------------
         toolbar = QToolBar("main")
         toolbar.setMovable(False)
-        self.port_combo = QComboBox()
+        self.port_combo = WheelComboBox()
         self.port_combo.setMinimumWidth(260)
         self._refresh_ports()
         self.refresh_ports_action = QAction(t("action_refresh"), self)
@@ -48,6 +62,28 @@ class MainWindow(QMainWindow):
         toolbar.addAction(self.refresh_ports_action)
         toolbar.addAction(self.connect_action)
         toolbar.addAction(self.export_action)
+        toolbar.addSeparator()
+        toolbar.addWidget(QLabel(t("theme_label")))
+        self.theme_combo = WheelComboBox()
+        for key in theme_keys():
+            self.theme_combo.addItem(theme_label(key), key)
+        theme_index = self.theme_combo.findData(self.theme.key)
+        if theme_index >= 0:
+            self.theme_combo.setCurrentIndex(theme_index)
+        self.theme_combo.currentIndexChanged.connect(self._on_theme_selected)
+        toolbar.addWidget(self.theme_combo)
+        toolbar.addWidget(QLabel(t("theme_style")))
+        self.mood_combo = WheelComboBox()
+        for key in mood_keys():
+            self.mood_combo.addItem(mood_label(key), key)
+        mood_index = self.mood_combo.findData(self.theme.mood)
+        if mood_index >= 0:
+            self.mood_combo.setCurrentIndex(mood_index)
+        self.mood_combo.currentIndexChanged.connect(self._on_mood_selected)
+        toolbar.addWidget(self.mood_combo)
+        self.customize_action = QAction(t("theme_customize"), self)
+        self.customize_action.triggered.connect(self._on_customize_theme)
+        toolbar.addAction(self.customize_action)
         self.addToolBar(toolbar)
 
         quit_action = QAction("Quit", self)
@@ -68,11 +104,17 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.slots, t("tab_slots"))
         self.tabs.addTab(self.globals_tab, t("tab_globals"))
         self.tabs.addTab(self.about, t("tab_about"))
-        self.setCentralWidget(self.tabs)
+        central = QWidget()
+        central_layout = QVBoxLayout(central)
+        central_layout.setContentsMargins(0, 8, 0, 0)
+        central_layout.setSpacing(0)
+        central_layout.addWidget(self.tabs)
+        self.setCentralWidget(central)
 
         self.status = QStatusBar()
         self.setStatusBar(self.status)
         self.unsaved_label = QLabel("")
+        self.unsaved_label.setObjectName("unsavedLabel")
         self.status.addPermanentWidget(self.unsaved_label)
         self._set_status(t("status_disconnected"))
 
@@ -84,6 +126,7 @@ class MainWindow(QMainWindow):
         self.editor.bpm_changed.connect(self._on_bpm_changed)
         self.editor.amp_mode_changed.connect(self._on_amp_mode_changed)
         self.editor.save_requested.connect(self._on_save_from_editor)
+        self.editor.preset_selection_requested.connect(self._on_editor_preset_selected)
 
         self.presets.select_requested.connect(self._on_select_preset)
         self.presets.save_requested.connect(self._on_save_preset)
@@ -94,6 +137,23 @@ class MainWindow(QMainWindow):
         self.globals_tab.refresh_requested.connect(self._on_refresh_globals)
 
         self.about.language_changed.connect(lambda _code: self._set_status(t("app_title")))
+        self.theme.changed.connect(self._on_theme_changed)
+
+    # -- theme ---------------------------------------------------------------
+
+    def _on_theme_selected(self, _index: int) -> None:
+        key = str(self.theme_combo.currentData())
+        self.theme.set_key(key)
+
+    def _on_mood_selected(self, _index: int) -> None:
+        key = str(self.mood_combo.currentData())
+        self.theme.set_mood(key)
+
+    def _on_customize_theme(self) -> None:
+        ThemeCustomDialog(self.theme, self).exec()
+
+    def _on_theme_changed(self) -> None:
+        self.editor.refresh_theme()
 
     # -- plumbing ---------------------------------------------------------------
 
@@ -101,7 +161,9 @@ class MainWindow(QMainWindow):
         self.status.showMessage(text)
 
     def _set_unsaved(self, unsaved: bool) -> None:
+        unsaved = bool(unsaved)
         self.unsaved_label.setText(t("status_unsaved") if unsaved else "")
+        self.editor.set_dirty(unsaved)
 
     def _sync_unsaved(self) -> None:
         if self.dev is None:
@@ -204,6 +266,8 @@ class MainWindow(QMainWindow):
             self.current_index = index
         self.editor.load_state(state, preset_label(index) if index is not None else None)
         names = self.dev.preset_names()
+        self._preset_names = list(names)
+        self.editor.set_presets(names, index)
         self.presets.set_names(names, index)
         self.slots.load(self.dev.ir_name_list(), self.dev.clone_name_list())
         glob = self.dev.globals()
@@ -217,6 +281,8 @@ class MainWindow(QMainWindow):
             return
         with self._busy(t("status_reading")):
             names = dev.preset_names()
+        self._preset_names = list(names)
+        self.editor.set_presets(names, self.current_index)
         self.presets.set_names(names, self.current_index)
 
     def _on_refresh_slots(self) -> None:
@@ -293,6 +359,7 @@ class MainWindow(QMainWindow):
             index = raw[0] | (raw[1] << 8)
             self.current_index = index
         self.editor.load_state(state, preset_label(index) if index is not None else None)
+        self.editor.set_current(index)
 
     def _on_parameter_changed(self, module: str, alg_id: int, value) -> None:
         dev = self._require_device()
@@ -348,11 +415,70 @@ class MainWindow(QMainWindow):
                 return
         self.current_index = index
         self.editor.load_state(state, preset_label(index))
+        self.editor.set_current(index)
         self.presets.set_current(index)
         self._sync_unsaved()
 
+    def _save_editor_buffer(self) -> bool:
+        """Persist the edit buffer into the slot currently being edited."""
+        dev = self._require_device()
+        if dev is None:
+            return False
+        index = self.current_index
+        if index is None or not 0 <= index <= 49:
+            QMessageBox.warning(self, t("app_title"), t("editor_factory_save"))
+            return False
+        name = (
+            self._preset_names[index].strip()
+            if index < len(self._preset_names)
+            else ""
+        ) or (preset_label(index) or f"P{index + 1:02d}")
+        with self._busy(t("status_writing")):
+            ack = dev.save_preset(name, index + 1)
+        if ack != "ack":
+            self._set_status(t("status_error", message=str(ack)))
+            return False
+        self._set_status(t("presets_saved", name=name, slot=index + 1))
+        self._set_unsaved(False)
+        return True
+
     def _on_save_from_editor(self) -> None:
-        self.tabs.setCurrentIndex(1)  # presets tab
+        self._save_editor_buffer()
+
+    def _on_editor_preset_selected(self, index: int, factory: bool) -> None:
+        """Switch presets from the editor, offering to save pending edits."""
+        dev = self._require_device()
+        if dev is None:
+            self.editor.set_current(self.current_index)
+            return
+        if index == self.current_index:
+            return
+        try:
+            modified = dev.preset_modified()
+        except DeviceError:
+            modified = False
+        if modified:
+            slot = preset_label(index) or str(index + 1)
+            answer = QMessageBox.question(
+                self,
+                t("editor_preset_unsaved_title"),
+                t("editor_preset_unsaved_text", slot=slot),
+                QMessageBox.StandardButton.Yes
+                | QMessageBox.StandardButton.No
+                | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.No,
+            )
+            if answer == QMessageBox.StandardButton.Cancel:
+                self.editor.set_current(self.current_index)
+                return
+            if answer == QMessageBox.StandardButton.Yes and not self._save_editor_buffer():
+                self.editor.set_current(self.current_index)
+                return
+        number = index - 50 + 1 if factory else index + 1
+        with self._busy(t("status_writing")):
+            ack = dev.select_preset(number, factory=factory)
+        self._ack(ack)
+        self._on_refresh_after_select(index)
 
     def _on_save_preset(self, name: str, slot: int) -> None:
         dev = self._require_device()
@@ -387,6 +513,7 @@ def main() -> int:
     app.setOrganizationName("sonicake-manager")
     settings = QSettings("sonicake-manager", "sonicake-manager")
     set_language(str(settings.value("language", "en")))
+    theme_manager().apply(app)
 
     window = MainWindow()
     window.show()
