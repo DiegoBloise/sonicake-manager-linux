@@ -40,6 +40,7 @@ class ParameterRow(QWidget):
     """Label + neon slider + readout for one algId; syncs both ways."""
 
     value_changed = Signal(object)  # emitted on explicit user edits
+    reset_requested = Signal()      # restore this setting to its loaded value
 
     def __init__(self, descriptor: dict, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -73,6 +74,15 @@ class ParameterRow(QWidget):
             self.spin.setDecimals(1)
         self.spin.editingFinished.connect(self._on_spin_edited)
 
+        self.reset_button = QToolButton()
+        self.reset_button.setObjectName("paramReset")
+        self.reset_button.setText("↺")
+        self.reset_button.setCursor(Qt.PointingHandCursor)
+        self.reset_button.setEnabled(False)
+        self.reset_button.setToolTip(t("editor_reset_param"))
+        self.reset_button.clicked.connect(self.reset_requested)
+        self._original: float | int | None = None
+
         layout = QHBoxLayout(self)
         layout.setContentsMargins(8, 4, 8, 4)
         layout.setSpacing(8)
@@ -80,6 +90,7 @@ class ParameterRow(QWidget):
         layout.addWidget(self.slider, stretch=1)
         layout.addWidget(self.value)
         layout.addWidget(self.spin)
+        layout.addWidget(self.reset_button)
 
     # -- programmatic set (signals blocked) ----------------------------------
 
@@ -93,6 +104,19 @@ class ParameterRow(QWidget):
             for widget in (self.slider, self.spin):
                 widget.blockSignals(False)
         self._update_readout()
+
+    def current_value(self) -> float | int:
+        """Current value shown by the widgets."""
+        return self._current_value()
+
+    def set_original(self, value) -> None:
+        """Remember the loaded value used by the per-setting reset button."""
+        self._original = None if value is None else round(float(value), 3)
+        self.refresh_reset()
+
+    def refresh_reset(self) -> None:
+        current = round(float(self._current_value()), 3)
+        self.reset_button.setEnabled(self._original is not None and current != self._original)
 
     def _current_value(self) -> float | int:
         value = float(self.spin.value())
@@ -111,6 +135,7 @@ class ParameterRow(QWidget):
         self.spin.setValue(int(round(value)) if self._scale == 1 else value)
         self.spin.blockSignals(False)
         self.value_changed.emit(self._current_value())
+        self.refresh_reset()
 
     def _on_spin_edited(self) -> None:
         value = self._current_value()
@@ -119,6 +144,7 @@ class ParameterRow(QWidget):
         self.slider.blockSignals(False)
         self._update_readout()
         self.value_changed.emit(value)
+        self.refresh_reset()
 
 
 class DetailPanel(QWidget):
@@ -127,6 +153,8 @@ class DetailPanel(QWidget):
     effect_changed = Signal(str, int)
     parameter_changed = Signal(str, int, object)
     module_toggled = Signal(str, bool)
+    reset_all_requested = Signal()
+    param_reset_requested = Signal(int)  # algId of the selected module
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -181,6 +209,19 @@ class DetailPanel(QWidget):
         layout.addWidget(QLabel(t("editor_parameters")))
         layout.addWidget(self.scroll, stretch=1)
         layout.addWidget(self.hint)
+
+        footer = QHBoxLayout()
+        footer.setContentsMargins(0, 0, 0, 0)
+        footer.addStretch(1)
+        self.reset_all_button = QToolButton()
+        self.reset_all_button.setObjectName("moduleResetButton")
+        self.reset_all_button.setText("↺")
+        self.reset_all_button.setCursor(Qt.PointingHandCursor)
+        self.reset_all_button.setEnabled(False)
+        self.reset_all_button.setToolTip(t("editor_reset_module"))
+        self.reset_all_button.clicked.connect(self.reset_all_requested)
+        footer.addWidget(self.reset_all_button, alignment=Qt.AlignRight)
+        layout.addLayout(footer)
 
         self._rows: list[ParameterRow] = []
 
@@ -278,16 +319,38 @@ class DetailPanel(QWidget):
             row.value_changed.connect(
                 lambda value, module=self.module, alg=row.alg_id: self.parameter_changed.emit(module, alg, value)
             )
+            row.reset_requested.connect(lambda alg=row.alg_id: self.param_reset_requested.emit(alg))
             self.params_box.addWidget(row)
             self._rows.append(row)
         self.params_box.addStretch(1)
 
+    @property
+    def rows(self) -> list[ParameterRow]:
+        return list(self._rows)
+
+    def set_originals(self, values: dict[int, object]) -> None:
+        """Feed loaded values to the per-setting reset buttons."""
+        for row in self._rows:
+            row.set_original(values.get(row.alg_id))
+
+    def set_reset_all_enabled(self, enabled: bool) -> None:
+        self.reset_all_button.setEnabled(bool(enabled))
+
+    def restore_value(self, alg_id: int, value) -> None:
+        """Set a row back to its loaded value and emit a normal edit signal."""
+        for row in self._rows:
+            if row.alg_id == alg_id:
+                row.set_value(value)
+                self.parameter_changed.emit(self.module, alg_id, value)
+                return
+
     def refresh_theme(self) -> None:
-        for widget in (self.title, self.led, self.switch, self.hint):
+        for widget in (self.title, self.led, self.switch, self.hint, self.reset_all_button):
             reapply_style(widget)
         for row in self._rows:
             reapply_style(row.label)
             reapply_style(row.value)
+            reapply_style(row.reset_button)
 
 
 def _field(label: str, widget: QWidget) -> QWidget:
@@ -478,7 +541,11 @@ class EditorTab(QWidget):
         self.chain.module_toggled.connect(self._on_module_toggled)
         self.detail.module_toggled.connect(self._on_module_toggled)
         self.detail.effect_changed.connect(self._on_effect_changed)
-        self.detail.parameter_changed.connect(self.parameter_changed)
+        self.detail.parameter_changed.connect(self._on_parameter_from_detail)
+        self.detail.reset_all_requested.connect(self._reset_selected_module)
+        self.detail.param_reset_requested.connect(
+            lambda alg_id: self._restore_parameter(self._selected, alg_id)
+        )
         self.setEnabled(False)
 
     # -- selection / edits ---------------------------------------------------
@@ -536,7 +603,223 @@ class EditorTab(QWidget):
         self.save_button.setProperty("dirty", self._dirty)
         self.save_button.setIcon(_floppy_icon(self._dirty))
         self.save_button.setToolTip(t("editor_save_dirty" if self._dirty else "editor_save_clean"))
+        self.reset_all_button.setProperty("dirty", self._dirty)
+        self.reset_all_button.setEnabled(self._dirty and self._tracker is not None)
         reapply_style(self.save_button)
+        reapply_style(self.reset_all_button)
+
+    # -- restore -------------------------------------------------------------
+
+    def set_change_tracker(self, tracker) -> None:
+        """Give the editor access to the loaded-value snapshot."""
+        self._tracker = tracker
+        self._update_save_button()
+        self.refresh_reset_states()
+
+    def refresh_reset_states(self) -> None:
+        """Light up reset buttons only for values that differ from the snapshot."""
+        self._update_save_button()
+        tracker = self._tracker
+        if tracker is None:
+            self.detail.set_reset_all_enabled(False)
+            return
+        module = self._selected
+        if module is None:
+            self.detail.set_reset_all_enabled(False)
+            return
+
+        originals: dict[int, object] = {}
+        module_changed = False
+        for row in self.detail.rows:
+            key = ("param", module, row.alg_id)
+            originals[row.alg_id] = tracker.original(key)
+        keys = [("module", module), ("effect", module)]
+        if module in {"AMP", "CLONE"}:
+            keys.append(("clone",))
+        for key in keys:
+            if key in tracker.baseline and tracker.is_modified(key):
+                module_changed = True
+        if any(
+            ("param", module, alg) in tracker.baseline
+            and tracker.is_modified(("param", module, alg))
+            for alg in originals
+        ):
+            module_changed = True
+        self.detail.set_originals(originals)
+        self.detail.set_reset_all_enabled(module_changed)
+
+    def _on_parameter_from_detail(self, module: str, alg_id: int, value) -> None:
+        self.parameter_changed.emit(module, alg_id, value)
+        self.refresh_reset_states()
+
+    def _restore_parameter(self, module: str, alg_id: int) -> None:
+        tracker = self._tracker
+        if tracker is None or not module:
+            return
+        key = ("param", module, alg_id)
+        if key not in tracker.baseline:
+            return
+        value = tracker.original(key)
+        row = next(
+            (r for r in self.detail.rows if self.detail.module == module and r.alg_id == alg_id),
+            None,
+        )
+        if row is not None:
+            row.set_value(value)
+        # Only write to the device when the value actually changed; resetting
+        # a whole preset must not flood it with identical commands.
+        if tracker.is_modified(key):
+            self.parameter_changed.emit(module, alg_id, value)
+        self.refresh_reset_states()
+
+    def _reset_selected_module(self) -> None:
+        if self._selected:
+            self.reset_module(self._selected)
+
+    def reset_module(self, module: str) -> None:
+        """Restore one pedal (effect, on/off and parameters) to its snapshot."""
+        tracker = self._tracker
+        if tracker is None:
+            return
+        baseline = tracker.baseline
+
+        effect_key = ("effect", module)
+        if effect_key in baseline and tracker.is_modified(effect_key):
+            effect_id = int(baseline[effect_key])
+            index = self.detail.effect.findData(effect_id) if self.detail.module == module else -1
+            if index >= 0:
+                self.detail.effect.blockSignals(True)
+                self.detail.effect.setCurrentIndex(index)
+                self.detail.effect.blockSignals(False)
+                self._on_effect_changed(module, effect_id)
+
+        state_key = ("module", module)
+        if state_key in baseline and tracker.is_modified(state_key):
+            self._on_module_toggled(module, bool(baseline[state_key]))
+
+        for alg_id in [
+            key[2] for key in baseline if key[0] == "param" and key[1] == module
+        ]:
+            self._restore_parameter(module, alg_id)
+
+        if module in {"AMP", "CLONE"} and tracker.is_modified(("clone",)):
+            clone = bool(baseline[("clone",)])
+            self.amp_mode.blockSignals(True)
+            self.amp_mode.setCurrentIndex(1 if clone else 0)
+            self.amp_mode.blockSignals(False)
+            self.amp_mode_changed.emit(clone)
+
+        self.refresh_reset_states()
+
+    def _reset_all(self) -> None:
+        tracker = self._tracker
+        if tracker is None:
+            return
+        baseline = tracker.baseline
+        modules = sorted(
+            {
+                key[1]
+                for key in baseline
+                if key[0] in {"module", "effect", "param"} and len(key) >= 2
+            }
+        )
+        for module in modules:
+            self.reset_module(module)
+
+        if ("volume",) in baseline and tracker.is_modified(("volume",)):
+            value = baseline[("volume",)]
+            self.volume.blockSignals(True)
+            self.volume.setValue(int(value))
+            self.volume.blockSignals(False)
+            self.volume_label.setText(str(int(value)))
+            self.volume_changed.emit(int(value))
+        if ("bpm",) in baseline and tracker.is_modified(("bpm",)):
+            value = int(baseline[("bpm",)])
+            self.bpm.blockSignals(True)
+            self.bpm.setValue(value)
+            self.bpm.blockSignals(False)
+            self.bpm_changed.emit(value)
+        self.refresh_reset_states()
+        self.reset_all_requested.emit()
+
+    # -- save target ---------------------------------------------------------
+
+    def show_save_target(self) -> None:
+        """Open the inline slot/name editor without toggling it closed."""
+        if self.save_target_panel.isHidden():
+            self._toggle_save_target()
+
+    def _toggle_save_target(self) -> None:
+        """Replace the floppy with the inline slot/name editor, or hide it."""
+        if not self.save_target_panel.isHidden():
+            self._hide_save_target()
+            return
+
+        self._save_target_pending = False
+        index = self.preset_combo.currentData()
+        index = int(index) if index is not None else None
+        if index is None or index > 49:
+            # Factory slots cannot receive writes: start at the first empty user slot.
+            index = next(
+                (i for i, name in enumerate(self._preset_names[:50]) if not str(name).strip()),
+                0,
+            )
+        name = str(self._preset_names[index]) if index < len(self._preset_names) else ""
+
+        self._save_target_index = index
+        self.save_slot.blockSignals(True)
+        self.save_slot.setCurrentIndex(index)
+        self.save_slot.blockSignals(False)
+        self.save_name.setText(name)
+        self.save_name.setToolTip(t("editor_save_hint"))
+        self.save_button.hide()
+        self.save_target_panel.setVisible(True)
+        self.save_name.setFocus()
+        self.save_name.selectAll()
+
+    def _hide_save_target(self) -> None:
+        was_open = not self.save_target_panel.isHidden()
+        self.save_target_panel.hide()
+        self.save_button.show()
+        self._save_target_pending = False
+        if was_open:
+            self.save_target_cancelled.emit()
+
+    def _on_save_slot_changed(self, index: int) -> None:
+        # Only the destination changes. The name being edited belongs to the
+        # preset currently loaded, so keep what the user typed/fill-in.
+        self._save_target_index = index
+
+    def _confirm_save_target(self) -> None:
+        name = self.save_name.text()
+        if not name.strip() or not is_valid_name(name):
+            self.save_name.setToolTip(
+                f"{t('editor_save_invalid_name')} — {name_filter_hint()}"
+            )
+            self.save_name.setFocus()
+            self.save_name.selectAll()
+            return
+        self.save_name.setToolTip(t("editor_save_hint"))
+        self._save_target_name = name
+        self._save_target_pending = True
+        self.save_target_panel.hide()
+        self.save_button.show()
+        self.save_requested.emit()
+
+    def save_target(self) -> tuple[int | None, str]:
+        """Return the confirmed (0-based slot, name), or the current slot as fallback."""
+        if self._save_target_pending and self._save_target_index is not None:
+            return self._save_target_index, self._save_target_name
+        index = self.preset_combo.currentData()
+        if index is None or not 0 <= int(index) <= 49:
+            return None, ""
+        slot = int(index)
+        name = (
+            str(self._preset_names[slot])
+            if slot < len(self._preset_names)
+            else ""
+        )
+        return slot, name
 
     def _on_pedal_selected(self, module: str) -> None:
         self._selected = module
@@ -546,6 +829,9 @@ class EditorTab(QWidget):
             str(self._effects[module]) if self._effects.get(module) is not None else None,
             dict(self._parameters.get(module, {})),
         )
+        # set_module() rebuilds the rows; feed the snapshot back so the
+        # per-setting reset buttons know their original values again.
+        self.refresh_reset_states()
 
     def _on_module_toggled(self, module: str, on: bool) -> None:
         self._states[module] = bool(on)

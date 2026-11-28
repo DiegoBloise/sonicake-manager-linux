@@ -1,0 +1,151 @@
+"""Restore buttons must use the snapshot taken when the preset was loaded."""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from PySide6.QtWidgets import QApplication
+
+from sonicake_manager.gui.change_tracker import ChangeTracker
+from sonicake_manager.gui.editor_tab import EditorTab
+
+STATE = {
+    "presetVolume": 15,
+    "presetBpm": 120,
+    "cloneMode": False,
+    "moduleStates": {"FX1": True},
+    "selectedEffects": {"FX1": "COMP 1"},
+    "parameters": {"FX1": {"Sustain": 15, "Vol": 50}},
+}
+
+
+def _editor_with_snapshot():
+    app = QApplication.instance() or QApplication([])
+    del app  # keep the application alive for the widgets
+    editor = EditorTab()
+    editor.setEnabled(True)
+    tracker = ChangeTracker()
+    tracker.capture(STATE)
+
+    editor.parameter_changed.connect(
+        lambda module, alg, value: (
+            tracker.set(("param", module, alg), value),
+            editor.set_dirty(tracker.dirty()),
+            editor.refresh_reset_states(),
+        )
+    )
+    editor.module_toggled.connect(
+        lambda module, on: (
+            tracker.set(("module", module), on),
+            editor.set_dirty(tracker.dirty()),
+            editor.refresh_reset_states(),
+        )
+    )
+    editor.effect_changed.connect(
+        lambda module, effect_id: (
+            tracker.drop_parameters(module),
+            tracker.set(("effect", module), effect_id),
+            editor.set_dirty(tracker.dirty()),
+            editor.refresh_reset_states(),
+        )
+    )
+    editor.volume_changed.connect(
+        lambda value: (
+            tracker.set(("volume",), value),
+            editor.set_dirty(tracker.dirty()),
+            editor.refresh_reset_states(),
+        )
+    )
+    editor._selected = "FX1"  # start on the pedal described by STATE
+    editor.load_state(STATE, None)
+    editor.set_change_tracker(tracker)
+    return editor, tracker
+
+
+def test_per_parameter_button_restores_only_that_value():
+    editor, tracker = _editor_with_snapshot()
+    rows = {row.alg_id: row for row in editor.detail.rows}
+
+    assert not rows[0].reset_button.isEnabled()
+    rows[0].set_value(18)
+    rows[0].value_changed.emit(18)
+    assert rows[0].reset_button.isEnabled()
+    assert not rows[1].reset_button.isEnabled()
+    assert tracker.dirty()
+
+    rows[0].reset_button.click()
+    assert rows[0].current_value() == 15
+    assert not rows[0].reset_button.isEnabled()
+    assert not tracker.dirty()
+
+
+def test_row_button_still_works_after_selecting_another_pedal():
+    editor, tracker = _editor_with_snapshot()
+
+    editor._on_pedal_selected("FX1")  # rebuilds the rows, as a pedal click does
+    rows = {row.alg_id: row for row in editor.detail.rows}
+    assert not rows[0].reset_button.isEnabled()
+
+    rows[0].set_value(18)
+    rows[0].value_changed.emit(18)
+    assert rows[0].reset_button.isEnabled()
+
+
+def test_reset_all_only_writes_values_that_changed():
+    editor, tracker = _editor_with_snapshot()
+    writes = []
+    editor.parameter_changed.connect(lambda *args: writes.append(args))
+
+    rows = {row.alg_id: row for row in editor.detail.rows}
+    rows[0].set_value(18)
+    rows[0].value_changed.emit(18)
+    writes.clear()
+    editor.reset_all_button.click()
+
+    assert writes == [("FX1", 0, 15)]
+
+
+def test_module_button_restores_every_change_in_selected_pedal():
+    editor, tracker = _editor_with_snapshot()
+    rows = {row.alg_id: row for row in editor.detail.rows}
+
+    rows[0].set_value(18)
+    rows[0].value_changed.emit(18)
+    rows[1].set_value(80)
+    rows[1].value_changed.emit(80)
+    editor._on_module_toggled("FX1", False)
+    assert editor.detail.reset_all_button.isEnabled()
+
+    editor.detail.reset_all_button.click()
+    assert rows[0].current_value() == 15
+    assert rows[1].current_value() == 50
+    assert editor._states["FX1"] is True
+    assert not editor.detail.reset_all_button.isEnabled()
+    assert not tracker.dirty()
+
+
+def test_top_button_restores_global_values_too():
+    editor, tracker = _editor_with_snapshot()
+
+    editor.volume_changed.emit(80)
+    assert editor.reset_all_button.isEnabled()
+    assert tracker.dirty()
+
+    editor.reset_all_button.click()
+    assert editor.volume.value() == 15
+    assert not tracker.dirty()
+    assert not editor.reset_all_button.isEnabled()
+
+
+def test_effect_can_be_restored_from_module_button():
+    editor, tracker = _editor_with_snapshot()
+
+    other = editor.detail.effect.findData(102)
+    assert other >= 0
+    editor.detail.effect.setCurrentIndex(other)
+    assert tracker.dirty()
+
+    editor.reset_module("FX1")
+    assert editor.detail.effect.currentData() == 101
+    assert not tracker.dirty()

@@ -663,6 +663,39 @@ def stylesheet(palette: ThemePalette) -> str:
             color: {c('muted')};
             border-color: {c('border')};
         }}
+        QToolButton#resetPresetButton {{
+            background: {c('surface')};
+            color: {c('muted')};
+            border: {line};
+            border-radius: {small}px;
+            padding: 3px;
+            font-size: 20px;
+        }}
+        QToolButton#resetPresetButton[dirty="true"] {{
+            background: {c('accent', 0.28)};
+            color: {c('accent')};
+            border-color: {c('accent')};
+        }}
+        QToolButton#resetPresetButton:disabled {{
+            color: {c('border')};
+            border-color: {c('border')};
+        }}
+        QToolButton#moduleResetButton,
+        QToolButton#paramReset {{
+            background: transparent;
+            color: {c('border')};
+            border: 1px solid {c('border')};
+            border-radius: {small}px;
+            min-width: 24px;
+            min-height: 22px;
+            font-size: 14px;
+        }}
+        QToolButton#moduleResetButton:enabled,
+        QToolButton#paramReset:enabled {{
+            background: {c('accent', 0.12)};
+            color: {c('accent')};
+            border-color: {c('accent')};
+        }}
         QPlainTextEdit#logView {{
             background: {c('surface')};
             color: {c('muted')};
