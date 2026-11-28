@@ -138,6 +138,13 @@ def test_top_button_restores_global_values_too():
     assert not editor.reset_all_button.isEnabled()
 
 
+def test_toggling_another_pedal_does_not_change_right_panel_switch():
+    editor, tracker = _editor_with_snapshot()
+    assert editor.detail.switch.isChecked()
+    editor._on_module_toggled("DLY", False)
+    assert editor.detail.switch.isChecked()  # panel still shows FX1, which is on
+    editor._on_module_toggled("FX1", False)
+    assert not editor.detail.switch.isChecked()
 def test_effect_can_be_restored_from_module_button():
     editor, tracker = _editor_with_snapshot()
 

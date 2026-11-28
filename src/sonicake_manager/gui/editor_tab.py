@@ -836,7 +836,10 @@ class EditorTab(QWidget):
     def _on_module_toggled(self, module: str, on: bool) -> None:
         self._states[module] = bool(on)
         self.chain.set_module_state(module, on)
-        self.detail.set_enabled(on)
+        # The right panel always shows the selected pedal. A switch on the
+        # board belongs to another pedal, so do not change its on/off state.
+        if module == self._selected:
+            self.detail.set_enabled(on)
         self.module_toggled.emit(module, bool(on))
 
     def _on_effect_changed(self, module: str, effect_id: int) -> None:
