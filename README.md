@@ -21,6 +21,7 @@ The goal is a fully native Linux experience for editing Sonicake processors: a P
 - Export the current edit buffer to JSON and replay it into the buffer (`export` / `import-preset --yes`)
 - Whole-bank backup export (backup-only): `backup-all backup.json --bank all --yes`
 - PySide6 GUI (current-preset editor, preset browser, IR/clone slot listing, global settings, unsaved-changes indicator) with English and Portuguese translations
+- Experimental **Jam Session** view (toolbar pair beside settings): live guitar monitoring with optional low-latency JACK backend and software tuner; metronome/drum panels are visual placeholders (see [docs/session.md](docs/session.md))
 - CLI (`sonicake-manager`) for scripting and debugging
 - Packaged effect/parameter data tables; CRC-verified frames
 
