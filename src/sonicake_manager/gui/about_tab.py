@@ -42,10 +42,39 @@ class AboutTab(QWidget):
         form = QFormLayout()
         form.addRow(t("about_language"), self.language)
 
+        self.log_view = QPlainTextEdit()
+        self.log_view.setObjectName("logView")
+        self.log_view.setReadOnly(True)
+        self.log_view.setMinimumHeight(150)
+        self.open_log_button = QPushButton(t("about_open_log"))
+        self.open_log_button.setCursor(Qt.PointingHandCursor)
+        self.open_log_button.clicked.connect(self._open_log)
+        log_header = QHBoxLayout()
+        log_header.addWidget(QLabel(t("about_logs")))
+        log_header.addStretch(1)
+        log_header.addWidget(self.open_log_button)
+
         layout = QVBoxLayout(self)
         layout.addWidget(self.text)
         layout.addLayout(form)
+        layout.addLayout(log_header)
+        layout.addWidget(self.log_view)
         layout.addStretch(1)
+        self.refresh_logs()
+
+    def showEvent(self, event) -> None:  # noqa: N802 (Qt API)
+        super().showEvent(event)
+        self.refresh_logs()
+
+    def refresh_logs(self) -> None:
+        """Reload the tail of the persistent error log."""
+        lines = read_log_lines(200)
+        self.log_view.setPlainText("\n".join(lines) if lines else t("about_logs_empty"))
+        bar = self.log_view.verticalScrollBar()
+        bar.setValue(bar.maximum())
+
+    def _open_log(self) -> None:
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(log_path())))
 
     def _on_language(self, _index: int) -> None:
         code = str(self.language.currentData())

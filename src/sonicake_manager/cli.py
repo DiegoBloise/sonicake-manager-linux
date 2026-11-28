@@ -393,11 +393,13 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    setup_logging()
     parser = _build_parser()
     args = parser.parse_args(argv)
     try:
         return args.func(args)
     except (TransportError, DeviceError, KeyError, ValueError) as exc:
+        LOGGER.error("command failed: %s", exc)
         _eprint(f"error: {exc}")
         return 2
 
