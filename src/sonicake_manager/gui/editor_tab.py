@@ -870,15 +870,24 @@ class EditorTab(QWidget):
             return
 
         self._save_target_pending = False
-        index = self.preset_combo.currentData()
-        index = int(index) if index is not None else None
+        loaded = self.preset_combo.currentData()
+        loaded = int(loaded) if loaded is not None else None
+        index = loaded
         if index is None or index > 49:
             # Factory slots cannot receive writes: start at the first empty user slot.
             index = next(
                 (i for i, name in enumerate(self._preset_names[:50]) if not str(name).strip()),
                 0,
             )
-        name = str(self._preset_names[index]) if index < len(self._preset_names) else ""
+        # The name belongs to the preset being edited, not to the destination
+        # slot (which may already hold an unrelated name, e.g. "METAL").
+        name = (
+            str(self._preset_names[loaded])
+            if loaded is not None and loaded < len(self._preset_names)
+            else ""
+        )
+        if not name.strip() and index < len(self._preset_names):
+            name = str(self._preset_names[index])
 
         self._save_target_index = index
         self.save_slot.blockSignals(True)

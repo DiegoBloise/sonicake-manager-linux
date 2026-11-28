@@ -61,6 +61,34 @@ def test_left_combo_is_named_preset_and_groups_factory():
     assert combo.currentData() == 10
 
 
+def test_save_from_factory_keeps_the_edited_preset_name():
+    app = QApplication.instance() or QApplication([])
+    del app  # keep the application alive for the widgets
+    editor = EditorTab()
+    editor.setEnabled(True)
+    names = ["" for _ in range(100)]
+    names[:50] = ["METAL"] * 50
+    names[50] = "PocketMast"  # device limit is 10 characters
+    editor.set_presets(names, 50)  # factory preset loaded and edited
+
+    editor.show_save_target()
+    assert editor.save_slot.currentIndex() == 0
+    assert editor.save_slot.itemText(0) == "P01 - METAL"
+    assert editor.save_name.text() == "PocketMast"  # not the destination name
+
+    editor.save_slot.setCurrentIndex(1)
+    assert editor.save_name.text() == "PocketMast"
+
+
+def test_preset_combo_and_group_buttons_are_compact():
+    app = QApplication.instance() or QApplication([])
+    del app  # keep the application alive for the widgets
+    editor = EditorTab()
+    assert editor.preset_combo.minimumWidth() <= 130
+    assert editor.user_preset_button.minimumWidth() <= 45
+    assert editor.factory_preset_button.minimumWidth() <= 45
+
+
 def test_save_mode_hides_floppy_and_global_reset():
     app = QApplication.instance() or QApplication([])
     del app  # keep the application alive for the widgets
