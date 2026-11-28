@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..i18n import t
-from .common import MODULE_ORDER, reapply_style
+from .common import MODULE_ORDER, effect_catalog, reapply_style
 from .theme import theme_manager
 
 # Human-readable name and glyph for each slot of the signal chain.
@@ -154,7 +154,7 @@ class GlyphWidget(QWidget):
         self.kind = kind
         self.module = module
         self._dim = False
-        self.setFixedSize(34, 34)
+        self.setFixedSize(28, 28)
         self.setAttribute(Qt.WA_TranslucentBackground)
 
     def set_dim(self, dim: bool) -> None:
@@ -309,7 +309,7 @@ class PedalWidget(QFrame):
         self.setProperty("module", module)
         self.setProperty("on", False)
         self.setProperty("selected", False)
-        self.setFixedWidth(260)
+        self.setFixedWidth(168)
         self.setFixedHeight(84)
         self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.setCursor(Qt.PointingHandCursor)
@@ -341,7 +341,7 @@ class PedalWidget(QFrame):
         self.switch.setCheckable(True)
         self.switch.setToolTip(t("editor_toggle_module", module=module))
         self.switch.clicked.connect(self._on_switch)
-        self.switch.setFixedWidth(42)
+        self.switch.setFixedWidth(40)
 
         self._content = QWidget(self)
         # The global QWidget stylesheet would paint an opaque square here,
@@ -349,8 +349,8 @@ class PedalWidget(QFrame):
         self._content.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
         self._content.setStyleSheet("background: transparent;")
         content_layout = QHBoxLayout(self._content)
-        content_layout.setContentsMargins(10, 6, 10, 6)
-        content_layout.setSpacing(9)
+        content_layout.setContentsMargins(8, 6, 10, 6)
+        content_layout.setSpacing(6)
         content_layout.addWidget(self.glyph)
         texts = QVBoxLayout()
         texts.setSpacing(0)
@@ -491,8 +491,11 @@ def _cable_path(a: QRect, b: QRect, board_width: int) -> tuple[QPainterPath, QPo
 
     if b.top() >= a.bottom() - 8 or b.left() < a.left():
         radius = 10
-        right = max(a.right() + radius + 6, min(board_width - 10, a.right() + 26))
-        left = max(6, b.left() - 28)
+        gap = 14
+        # The same clearance from the pedal on both sides, with a small
+        # safeguard so the vertical run never touches the inner panel edge.
+        right = min(board_width - 8, a.right() + gap)
+        left = max(8, b.left() - gap)
         # Run the horizontal stretch through the empty gap between rows.
         mid_y = (a.bottom() + b.top()) / 2
         if end.y() - mid_y < radius * 2 + 8:
@@ -614,9 +617,54 @@ class ChainPanel(QScrollArea):
             pedal.toggle_requested.connect(self.module_toggled)
             self.pedals[module] = pedal
             board_layout.addWidget(pedal)
+
+        self._apply_uniform_width()
+
         self.board.pedals = self.pedals
         self.board.overlay.raise_()
         self.setWidget(self.board)
+
+    def _apply_uniform_width(self) -> None:
+        """Size every pedal for the longest visible label.
+
+        The stylesheet is polished only when the widget is shown, so font
+        metrics at construction time are smaller than the final ones. This is
+        called again on show and on theme changes to avoid clipped names.
+        """
+        sample = next(iter(self.pedals.values()))
+        layout = sample._content.layout()
+        margins = layout.contentsMargins()
+        # GlyphWidget has no sizeHint (it is a custom-painted fixed-size widget),
+        # so use the actual widths of the fixed-size chrome instead.
+        chrome = (
+            sample.glyph.width()
+            + sample.led.width()
+            + sample.switch.width()
+            + margins.left()
+            + margins.right()
+            + layout.spacing() * 3
+        )
+
+        label_width = 0
+        for module, pedal in self.pedals.items():
+            metrics = pedal.name.fontMetrics()
+            candidates = [
+                metrics.horizontalAdvance(pedal.name.text()),
+                metrics.horizontalAdvance(pedal.effect_name.text()),
+            ]
+            names = [name for _, name in effect_catalog(module)]
+            if names:
+                candidates.append(max(metrics.horizontalAdvance(name) for name in names))
+            label_width = max(label_width, *candidates)
+
+        width = max(168, label_width + chrome + 6)
+        for pedal in self.pedals.values():
+            if pedal.width() != width:
+                pedal.setFixedWidth(width)
+
+    def showEvent(self, event) -> None:  # noqa: N802 (Qt API)
+        super().showEvent(event)
+        self._apply_uniform_width()
 
     def _select(self, module: str) -> None:
         self.set_selected(module, emit=True)
@@ -657,4 +705,5 @@ class ChainPanel(QScrollArea):
     def refresh_theme(self) -> None:
         for pedal in self.pedals.values():
             pedal.refresh_theme()
+        self._apply_uniform_width()
         self.board.overlay.update()

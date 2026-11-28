@@ -400,7 +400,7 @@ class EditorTab(QWidget):
         splitter.addWidget(self.detail)
         splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 2)
-        splitter.setSizes([420, 660])
+        splitter.setSizes([560, 520])
         splitter.setCollapsible(0, False)
         splitter.setCollapsible(1, False)
 
