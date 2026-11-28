@@ -483,6 +483,11 @@ class EditorTab(QWidget):
         self.bpm.setRange(40, 300)
         self.bpm.setValue(120)
         self.bpm.editingFinished.connect(lambda: self.bpm_changed.emit(self.bpm.value()))
+        # The pedal ACKs BPM writes but never applies or persists them, so the
+        # readout stays visible while the control itself is read-only.
+        self.bpm.setEnabled(False)
+        self.bpm.setToolTip(t("editor_bpm_note"))
+        self.bpm.setAttribute(Qt.WidgetAttribute.WA_AlwaysShowToolTips, True)
 
         self.save_button = QToolButton()
         self.save_button.setObjectName("savePresetButton")

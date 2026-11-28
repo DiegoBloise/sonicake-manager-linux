@@ -5,6 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QLabel
 
 from sonicake_manager.gui.common import preset_entry_label
@@ -15,6 +16,30 @@ from sonicake_manager.i18n import t
 def test_preset_entry_label():
     assert preset_entry_label(32, "Meu Tom") == "P33 - Meu Tom"
     assert preset_entry_label(32, "") == "P33"
+
+
+def test_bpm_is_read_only_with_explanation():
+    app = QApplication.instance() or QApplication([])
+    del app  # keep the application alive for the widgets
+    editor = EditorTab()
+    editor.setEnabled(True)
+
+    assert not editor.bpm.isEnabled()
+    assert editor.bpm.toolTip() == t("editor_bpm_note")
+    assert editor.bpm.testAttribute(Qt.WidgetAttribute.WA_AlwaysShowToolTips)
+
+    # Loading a preset still fills the readout, but never re-enables it.
+    editor.load_state(
+        {
+            "presetBpm": 140,
+            "moduleStates": {},
+            "selectedEffects": {},
+            "parameters": {},
+        },
+        None,
+    )
+    assert editor.bpm.value() == 140
+    assert not editor.bpm.isEnabled()
 
 
 def test_left_combo_is_named_preset_and_groups_factory():
