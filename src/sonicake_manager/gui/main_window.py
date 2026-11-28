@@ -286,14 +286,30 @@ class MainWindow(QMainWindow):
         glob = self.dev.globals()
         self.globals_tab.load_globals(glob)
         self._sync_unsaved()
-        self._set_status(t("status_connected", name=self.port_combo.currentText()))
+        if index is not None:
+            slot = preset_label(index) or str(index + 1)
+            name = str(self._preset_names[index]).strip() if index < len(self._preset_names) else ""
+            self._set_status(
+                t(
+                    "status_connected_slot",
+                    name=self.port_combo.currentText(),
+                    slot=f"{slot}{f' · {name}' if name else ''}",
+                )
+            )
+        else:
+            self._set_status(t("status_connected", name=self.port_combo.currentText()))
 
     def _on_refresh_names(self) -> None:
         dev = self._require_device()
         if dev is None:
             return
-        with self._busy(t("status_reading")):
-            names = dev.preset_names()
+        try:
+            with self._busy(t("status_reading")):
+                names = dev.preset_names()
+        except (DeviceError, ValueError) as exc:
+            LOGGER.error("preset-name refresh failed: %s", exc)
+            self._set_status(t("status_error", message=str(exc)))
+            return
         self._preset_names = list(names)
         self.editor.set_presets(names, self.current_index)
         self.presets.set_names(names, self.current_index)
