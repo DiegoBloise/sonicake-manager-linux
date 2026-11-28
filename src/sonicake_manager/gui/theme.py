@@ -580,6 +580,20 @@ def stylesheet(palette: ThemePalette) -> str:
             background: transparent;
             border: none;
         }}
+        QProgressBar#levelMeter {{
+            background: {c('bg')};
+            border: 1px solid {c('border')};
+            border-radius: 4px;
+        }}
+        QProgressBar#levelMeter::chunk {{
+            background: {c('led')};
+            border-radius: 3px;
+        }}
+        QLabel#meterChannel {{
+            color: {c('muted')};
+            font-size: 10px;
+            font-weight: {weight};
+        }}
         QFrame#board {{
             background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
                                        stop:0 {c('surface')}, stop:1 {c('bg')});
@@ -686,6 +700,32 @@ def stylesheet(palette: ThemePalette) -> str:
         }}
         QToolButton#userPresetButton:checked,
         QToolButton#factoryPresetButton:checked {{
+            color: {c('glow')};
+            background: {c('accent_soft')};
+            border-color: {c('accent')};
+        }}
+        /* Toolbar-only pair: same visual language as User/Factory, but kept in
+           its own rules so the preset editor stylesheet stays untouched. */
+        QToolBar QToolButton#presetsViewButton,
+        QToolBar QToolButton#jamSessionButton {{
+            background: {c('surface')};
+            color: {c('muted')};
+            border: {line};
+            padding: 3px 5px;
+            min-width: 42px;
+            font-size: 11px;
+        }}
+        QToolBar QToolButton#presetsViewButton {{
+            border-radius: {small}px 0 0 {small}px;
+        }}
+        QToolBar QToolButton#jamSessionButton {{
+            /* "Jam Session" + the LED still fits Export preset's exact size. */
+            padding: 1px 4px;
+            border-left: 1px solid {c('border')};
+            border-radius: 0 {small}px {small}px 0;
+        }}
+        QToolBar QToolButton#presetsViewButton:checked,
+        QToolBar QToolButton#jamSessionButton:checked {{
             color: {c('glow')};
             background: {c('accent_soft')};
             border-color: {c('accent')};

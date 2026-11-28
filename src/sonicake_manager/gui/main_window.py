@@ -6,14 +6,16 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QSettings, QTimer
-from PySide6.QtGui import QAction
+from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap, QRadialGradient
 from PySide6.QtWidgets import (
     QApplication,
+    QButtonGroup,
     QFileDialog,
     QLabel,
     QMainWindow,
     QMessageBox,
     QSizePolicy,
+    QStackedWidget,
     QStatusBar,
     QTabWidget,
     QToolBar,
@@ -37,10 +39,39 @@ from .globals_tab import GlobalsTab
 from .presets_tab import PresetsTab
 from .slots_tab import SlotsTab
 from .settings_dialog import SettingsDialog
+from .session_tab import SessionTab
 from .theme import theme_manager
 
 # The device can answer a write with a notification instead of a bare ACK.
 _SUCCESS_STATUSES = {"ack", "preset-saved", "preset-modified"}
+
+
+class _ViewStack(QStackedWidget):
+    """Stacked view whose size hints come only from the normal tabs.
+
+    The hidden Jam Session page would otherwise enlarge the presets window's
+    hint even while the five normal tabs are shown.
+    """
+
+    def sizeHint(self):  # noqa: N802 (Qt API)
+        tabs = self.widget(0)
+        return tabs.sizeHint() if tabs is not None else super().sizeHint()
+
+    def minimumSizeHint(self):  # noqa: N802 (Qt API)
+        tabs = self.widget(0)
+        return tabs.minimumSizeHint() if tabs is not None else super().minimumSizeHint()
+
+
+class _CentralWidget(QWidget):
+    """Container whose hints follow its layout, not the hidden session page."""
+
+    def sizeHint(self):  # noqa: N802 (Qt API)
+        layout = self.layout()
+        return layout.sizeHint() if layout is not None else super().sizeHint()
+
+    def minimumSizeHint(self):  # noqa: N802 (Qt API)
+        layout = self.layout()
+        return layout.minimumSize() if layout is not None else super().minimumSizeHint()
 
 
 class MainWindow(QMainWindow):
@@ -60,6 +91,7 @@ class MainWindow(QMainWindow):
 
         # -- toolbar -----------------------------------------------------------
         toolbar = QToolBar("main")
+        self._main_toolbar = toolbar
         toolbar.setMovable(False)
         self.port_combo = WheelComboBox()
         self.port_combo.setMinimumWidth(260)
@@ -83,6 +115,34 @@ class MainWindow(QMainWindow):
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         toolbar.addWidget(spacer)
 
+        # Segmented pair like User/Factory: Presets on the left, Jam on the
+        # right.  Both match the Export preset button's width and height.
+        self.view_group = QButtonGroup(self)
+        self.view_group.setExclusive(True)
+
+        self.presets_view_button = QToolButton()
+        self.presets_view_button.setObjectName("presetsViewButton")
+        self.presets_view_button.setText("Presets")
+        self.presets_view_button.setCheckable(True)
+        self.presets_view_button.setCursor(Qt.PointingHandCursor)
+        self.presets_view_button.setToolTip(t("tab_presets"))
+        self.presets_view_button.toggled.connect(self._on_presets_view_toggled)
+        self.view_group.addButton(self.presets_view_button, 0)
+
+        self.jam_session_button = QToolButton()
+        self.jam_session_button.setObjectName("jamSessionButton")
+        self.jam_session_button.setText("Jam Session")
+        self.jam_session_button.setCheckable(True)
+        self.jam_session_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.jam_session_button.setCursor(Qt.PointingHandCursor)
+        self.jam_session_button.setToolTip("Jam Session")
+        self.jam_session_button.toggled.connect(self._on_jam_session_toggled)
+        self.view_group.addButton(self.jam_session_button, 1)
+
+        toolbar.addWidget(self.presets_view_button)
+        toolbar.addWidget(self.jam_session_button)
+        self._sync_view_button_sizes()
+
         self.settings_button = QToolButton()
         self.settings_button.setObjectName("settingsButton")
         self.settings_button.setText("⚙")
@@ -98,25 +158,41 @@ class MainWindow(QMainWindow):
         quit_action.triggered.connect(self.close)
         self.addAction(quit_action)
 
-        # -- tabs ---------------------------------------------------------------
+        # -- tabs and the Jam Session view --------------------------------------
         self.tabs = QTabWidget()
         self.editor = EditorTab()
         self.presets = PresetsTab()
         self.slots = SlotsTab()
         self.globals_tab = GlobalsTab()
         self.about = AboutTab()
+        self.session = SessionTab()
+        # A hidden QStackedWidget page contributes its size hint to the stack;
+        # without this the Jam Session view inflates the presets window's
+        # minimum size even while the normal tabs are shown.
+        self.session.setMinimumSize(0, 0)
+        self.session.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
 
         self.tabs.addTab(self.editor, t("tab_editor"))
         self.tabs.addTab(self.presets, t("tab_presets"))
         self.tabs.addTab(self.slots, t("tab_slots"))
         self.tabs.addTab(self.globals_tab, t("tab_globals"))
         self.tabs.addTab(self.about, t("tab_about"))
-        central = QWidget()
+
+        self.views = _ViewStack()
+        self.views.addWidget(self.tabs)
+        self.views.addWidget(self.session)
+        self.views.setCurrentWidget(self.tabs)
+        self.presets_view_button.setChecked(True)
+
+        # Restore the breathing room the old central QVBoxLayout provided:
+        # the toolbar must not sit flush against the tab bar.
+        central = _CentralWidget()
         central_layout = QVBoxLayout(central)
         central_layout.setContentsMargins(0, 8, 0, 0)
         central_layout.setSpacing(0)
-        central_layout.addWidget(self.tabs)
+        central_layout.addWidget(self.views)
         self.setCentralWidget(central)
+        self._update_session_indicator(False)
 
         self.status = QStatusBar()
         self.setStatusBar(self.status)
@@ -150,6 +226,10 @@ class MainWindow(QMainWindow):
         self.about.language_changed.connect(lambda _code: self._set_status(t("app_title")))
         self.theme.changed.connect(self._on_theme_changed)
 
+        self.session.cc_requested.connect(self._on_session_cc)
+        self.session.status_message.connect(self._set_status)
+        self.session.active_changed.connect(self._update_session_indicator)
+
     # -- theme ---------------------------------------------------------------
 
     def _open_settings(self) -> None:
@@ -162,11 +242,82 @@ class MainWindow(QMainWindow):
 
     def _on_theme_changed(self) -> None:
         self.editor.refresh_theme()
+        QTimer.singleShot(0, self._sync_view_button_sizes)
+
+    def showEvent(self, event) -> None:  # noqa: N802 (Qt API)
+        super().showEvent(event)
+        # Qt reapplies stylesheet min-width on polish, so pin the pair again
+        # once the widgets have been laid out.
+        QTimer.singleShot(0, self._sync_view_button_sizes)
 
     # -- plumbing ---------------------------------------------------------------
 
+    def _sync_view_button_sizes(self) -> None:
+        """Keep the toolbar pair at exactly the Export preset button's size."""
+        export_button = self._main_toolbar.widgetForAction(self.export_action)
+        if export_button is None:
+            return
+        size = export_button.sizeHint()
+        for button in (self.presets_view_button, self.jam_session_button):
+            button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            button.setFixedSize(size)
+
     def _set_status(self, text: str) -> None:
         self.status.showMessage(text)
+
+    @staticmethod
+    def _session_dot_icon(active: bool) -> QIcon:
+        """A round red LED, always drawn; dim when idle, lit when audio runs."""
+        pixmap = QPixmap(18, 12)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        try:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(Qt.PenStyle.NoPen)
+            gradient = QRadialGradient(4.4, 4.2, 5.0)
+            if active:
+                gradient.setColorAt(0.0, QColor("#ff9e9e"))
+                gradient.setColorAt(0.35, QColor("#ff3b3b"))
+                gradient.setColorAt(1.0, QColor("#d00000"))
+                painter.setBrush(QColor(255, 40, 40, 55))
+                painter.drawEllipse(0, 0, 12, 12)
+            else:
+                gradient.setColorAt(0.0, QColor("#8f3a3a"))
+                gradient.setColorAt(1.0, QColor("#5a1616"))
+            painter.setBrush(gradient)
+            # 10 px lamp + transparent right margin = gap before the label.
+            painter.drawEllipse(1, 1, 10, 10)
+            # Small specular highlight makes it read as a lit LED, not a ball.
+            painter.setBrush(QColor(255, 255, 255, 150 if active else 45))
+            painter.drawEllipse(2.4, 2.0, 3.2, 2.6)
+        finally:
+            painter.end()
+        return QIcon(pixmap)
+
+    def _update_session_indicator(self, active: bool) -> None:
+        self.jam_session_button.setIcon(self._session_dot_icon(bool(active)))
+        self.jam_session_button.setToolTip(t("session_live_tip") if active else "Jam Session")
+
+    def _on_jam_session_toggled(self, checked: bool) -> None:
+        if checked:
+            self.views.setCurrentWidget(self.session)
+
+    def _on_presets_view_toggled(self, checked: bool) -> None:
+        if checked:
+            self.views.setCurrentWidget(self.tabs)
+
+    def _on_session_cc(self, cc: int, value: int) -> None:
+        dev = self.dev
+        if dev is None:
+            self._set_status(t("err_no_device"))
+            return
+        try:
+            dev.send_control(cc, value)
+        except (TransportError, DeviceError, ValueError) as exc:
+            LOGGER.error("MIDI CC %d failed: %s", cc, exc)
+            self._set_status(t("status_error", message=str(exc)))
+            return
+        self._set_status(t("session_cc_sent", cc=cc, value=value))
 
     def _set_unsaved(self, unsaved: bool) -> None:
         unsaved = bool(unsaved)
@@ -262,6 +413,7 @@ class MainWindow(QMainWindow):
         self.presets.setEnabled(True)
         self.slots.setEnabled(True)
         self.globals_tab.setEnabled(True)
+        self.session.set_device_connected(True)
 
     def _disconnect(self) -> None:
         try:
@@ -274,12 +426,14 @@ class MainWindow(QMainWindow):
             self.presets.setEnabled(False)
             self.slots.setEnabled(False)
             self.globals_tab.setEnabled(False)
+            self.session.set_device_connected(False)
             self.connect_action.setText(t("action_connect"))
             self._changes.reset()
             self._set_unsaved(False)
             self._set_status(t("status_disconnected"))
 
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt API)
+        self.session.stop_all()
         self._disconnect()
         super().closeEvent(event)
 

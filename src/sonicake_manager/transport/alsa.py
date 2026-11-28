@@ -31,6 +31,8 @@ SND_SEQ_PORT_TYPE_SOFTWARE = 1 << 17
 SND_SEQ_PORT_TYPE_APPLICATION = 1 << 20
 
 SND_SEQ_EVENT_SYSEX = 130
+SND_SEQ_EVENT_CONTROLLER = 10
+SND_SEQ_EVENT_LENGTH_FIXED = 0
 SND_SEQ_EVENT_LENGTH_VARIABLE = 1 << 2
 SND_SEQ_QUEUE_DIRECT = 253
 
@@ -359,6 +361,35 @@ class AlsaSequencerTransport:
             raise TransportError("failed to queue SysEx output")
         if self._lib.snd_seq_drain_output(self._handle) < 0:
             raise TransportError("failed to drain SysEx output")
+
+    def _send_event(self, ev: _Event) -> None:
+        if self._lib.snd_seq_event_output(self._handle, ctypes.byref(ev)) < 0:
+            raise TransportError("failed to queue MIDI event output")
+        if self._lib.snd_seq_drain_output(self._handle) < 0:
+            raise TransportError("failed to drain MIDI event output")
+
+    def _new_channel_event(self, event_type: int, channel: int) -> _Event:
+        if not 0 <= channel <= 15:
+            raise ValueError("MIDI channel must be 0–15")
+        ev = _Event()
+        ev.type = event_type
+        ev.flags = SND_SEQ_EVENT_LENGTH_FIXED
+        ev.queue = SND_SEQ_QUEUE_DIRECT
+        ev.source.client = self.client_id
+        ev.source.port = self._port
+        ev.dest.client = self.device.client
+        ev.dest.port = self.device.port
+        return ev
+
+    def send_control(self, cc: int, value: int, channel: int = 0) -> None:
+        """Send a MIDI CC (tuner, looper, and similar live controls)."""
+        if not 0 <= cc <= 127 or not 0 <= value <= 127:
+            raise ValueError("CC number and value must be 0–127")
+        ev = self._new_channel_event(SND_SEQ_EVENT_CONTROLLER, channel)
+        ev.data.control.channel = channel
+        ev.data.control.param = cc
+        ev.data.control.value = value
+        self._send_event(ev)
 
     def send_frames(self, frames: list[bytes], delay: float = 0.015) -> None:
         for frame in frames:
