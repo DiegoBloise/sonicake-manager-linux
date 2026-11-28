@@ -27,6 +27,7 @@ from .common import (
     WheelSlider,
     WheelSpinBox,
     effect_catalog,
+    effect_id_from_name,
     effect_params,
     preset_entry_label,
     preset_label,
@@ -616,13 +617,49 @@ class EditorTab(QWidget):
         self._update_save_button()
         self.refresh_reset_states()
 
+    def _pedal_parameters(self, module: str) -> dict[str, object]:
+        """Values shown for a pedal, including edits not yet saved."""
+        values = dict(self._parameters.get(module, {}))
+        tracker = self._tracker
+        if tracker is None:
+            return values
+        effect_id = tracker.effects.get(module)
+        if effect_id is None and self._effects.get(module) is not None:
+            effect_id = effect_id_from_name(str(self._effects[module]))
+        if effect_id is None:
+            return values
+        for descriptor in effect_params(int(effect_id)):
+            key = ("param", module, int(descriptor.get("algId", 0)))
+            if key in tracker.current or key in tracker.baseline:
+                name = descriptor.get("name")
+                if name is not None:
+                    values[str(name)] = tracker.value(key)
+        return values
+
+    def _module_has_changes(self, module: str) -> bool:
+        """Whether this pedal has any value differing from the snapshot."""
+        tracker = self._tracker
+        if tracker is None:
+            return False
+        if module in {"AMP", "CLONE"} and tracker.is_modified(("clone",)):
+            return True
+        for key in set(tracker.baseline) | set(tracker.current):
+            if len(key) > 1 and key[0] in {"module", "effect", "param"} and key[1] == module:
+                if tracker.is_modified(key):
+                    return True
+        return False
+
     def refresh_reset_states(self) -> None:
         """Light up reset buttons only for values that differ from the snapshot."""
         self._update_save_button()
         tracker = self._tracker
         if tracker is None:
             self.detail.set_reset_all_enabled(False)
+            for pedal in self.chain.pedals.values():
+                pedal.set_modified(False)
             return
+        for module, pedal in self.chain.pedals.items():
+            pedal.set_modified(self._module_has_changes(module))
         module = self._selected
         if module is None:
             self.detail.set_reset_all_enabled(False)
@@ -827,7 +864,7 @@ class EditorTab(QWidget):
             module,
             bool(self._states.get(module, True)),
             str(self._effects[module]) if self._effects.get(module) is not None else None,
-            dict(self._parameters.get(module, {})),
+            self._pedal_parameters(module),
         )
         # set_module() rebuilds the rows; feed the snapshot back so the
         # per-setting reset buttons know their original values again.

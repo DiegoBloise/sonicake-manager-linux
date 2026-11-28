@@ -177,6 +177,22 @@ def test_noise_gate_changes_can_be_restored():
     assert not editor.detail.reset_all_button.isEnabled()
 
 
+def test_edits_survive_switching_to_another_pedal_and_back():
+    editor, tracker = _editor_with_snapshot()
+    rows = {row.alg_id: row for row in editor.detail.rows}
+    rows[0].set_value(18)
+    rows[0].value_changed.emit(18)
+
+    editor._on_pedal_selected("DLY")
+    editor._on_pedal_selected("FX1")
+    rows = {row.alg_id: row for row in editor.detail.rows}
+
+    assert rows[0].current_value() == 18
+    assert rows[0].reset_button.isEnabled()
+    assert editor.detail.reset_all_button.isEnabled()
+    assert tracker.dirty()
+
+
 def test_effect_can_be_restored_from_module_button():
     editor, tracker = _editor_with_snapshot()
 
