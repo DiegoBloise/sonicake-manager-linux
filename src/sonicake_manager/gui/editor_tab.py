@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -574,6 +574,7 @@ class EditorTab(QWidget):
         splitter.setSizes([560, 520])
         splitter.setCollapsible(0, False)
         splitter.setCollapsible(1, False)
+        self.splitter = splitter
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 10, 10, 10)
@@ -593,6 +594,21 @@ class EditorTab(QWidget):
             lambda alg_id: self._restore_parameter(self._selected, alg_id)
         )
         self.setEnabled(False)
+
+    def showEvent(self, event) -> None:  # noqa: N802 (Qt API)
+        super().showEvent(event)
+        # The layout has not applied the window size yet; do it on the next
+        # event-loop turn, exactly like nudging the splitter by hand.
+        QTimer.singleShot(0, self._ensure_two_columns)
+
+    def _ensure_two_columns(self) -> None:
+        self.chain._apply_uniform_width()
+        sizes = self.splitter.sizes()
+        needed = self.chain.two_column_width()
+        if sizes[0] < needed:
+            taken = needed - sizes[0]
+            if sizes[1] - taken >= self.detail.minimumWidth():
+                self.splitter.setSizes([needed, sizes[1] - taken])
 
     # -- selection / edits ---------------------------------------------------
 

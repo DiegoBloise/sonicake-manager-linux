@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QStyle,
     QVBoxLayout,
     QWidget,
 )
@@ -685,6 +686,22 @@ class ChainPanel(QScrollArea):
         for pedal in self.pedals.values():
             if pedal.width() != width:
                 pedal.setFixedWidth(width)
+
+    def two_column_width(self) -> int:
+        """Width needed for two pedals side by side at their current size."""
+        pedal = next(iter(self.pedals.values()))
+        layout = self.board.layout()
+        margins = layout.contentsMargins()
+        scrollbar = self.style().pixelMetric(QStyle.PixelMetric.PM_ScrollBarExtent)
+        return (
+            2 * pedal.width()
+            + layout.spacing()
+            + margins.left()
+            + margins.right()
+            + self.frameWidth() * 2
+            + scrollbar
+            + 4  # small safety margin, like nudging the splitter by hand
+        )
 
     def showEvent(self, event) -> None:  # noqa: N802 (Qt API)
         super().showEvent(event)
