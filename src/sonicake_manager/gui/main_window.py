@@ -136,6 +136,7 @@ class MainWindow(QMainWindow):
         self.editor.save_target_cancelled.connect(self._on_save_target_cancelled)
         self.editor.preset_selection_requested.connect(self._on_editor_preset_selected)
         self.editor.preset_group_requested.connect(self._on_editor_preset_group_requested)
+        self.editor.bulk_reset_requested.connect(self._on_bulk_reset)
         self.editor.set_change_tracker(self._changes)
 
         self.presets.select_requested.connect(self._on_select_preset)
@@ -594,6 +595,34 @@ class MainWindow(QMainWindow):
                     return
         self._pending_preset_selection = None
         self._apply_preset_selection(index, factory)
+
+    def _on_bulk_reset(self, module: str) -> None:
+        """Restore changes without a separate device write per control."""
+        dev = self._require_device()
+        if dev is None:
+            return
+        self.editor.setEnabled(False)  # grey out until the whole batch finishes
+        try:
+            if not module:
+                # Global reset: reselecting the preset reloads the saved state
+                # in a single command and also clears the device's dirty flag.
+                index = self.current_index
+                if index is None:
+                    return
+                self._apply_preset_selection(index, index >= 50)
+                return
+
+            frames = self.editor.reset_frames(module)
+            if not frames:
+                return
+            with self._busy(t("status_writing")):
+                ack = dev.write_batch(frames)
+            self._ack(ack)
+            self.editor.apply_reset(module)
+            self._changes.drop_module(module)
+            self._sync_unsaved()
+        finally:
+            self.editor.setEnabled(True)
 
     def _on_save_preset(self, name: str, slot: int) -> None:
         dev = self._require_device()

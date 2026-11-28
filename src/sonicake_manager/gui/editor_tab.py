@@ -19,7 +19,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .. import writes
 from ..i18n import t
+from ..logging_setup import LOGGER
 from ..validation import is_valid_name, name_filter_hint
 from .common import (
     MODULE_ORDER,
@@ -406,6 +408,8 @@ class EditorTab(QWidget):
     save_requested = Signal()
     save_target_cancelled = Signal()
     reset_all_requested = Signal()
+    # "" = whole preset; otherwise the module to restore. One request per click.
+    bulk_reset_requested = Signal(str)
     preset_selection_requested = Signal(int, bool)  # index (0-99), factory
     preset_group_requested = Signal(bool)           # True = factory group
 
@@ -423,6 +427,7 @@ class EditorTab(QWidget):
         self._save_target_name = ""
         self._save_target_pending = False
         self._tracker = None
+        self._quiet = False  # restoring a batch: update UI without extra writes
 
         self.preset_combo = WheelComboBox()
         self.preset_combo.setObjectName("presetSelect")
@@ -495,7 +500,7 @@ class EditorTab(QWidget):
         self.reset_all_button.setCursor(Qt.PointingHandCursor)
         self.reset_all_button.setFixedSize(46, 44)
         self.reset_all_button.setToolTip(t("editor_reset_all"))
-        self.reset_all_button.clicked.connect(self._reset_all)
+        self.reset_all_button.clicked.connect(lambda: self.bulk_reset_requested.emit(""))
         self.reset_all_button.setEnabled(False)
 
         self._update_save_button()
@@ -576,7 +581,9 @@ class EditorTab(QWidget):
         self.detail.module_toggled.connect(self._on_module_toggled)
         self.detail.effect_changed.connect(self._on_effect_changed)
         self.detail.parameter_changed.connect(self._on_parameter_from_detail)
-        self.detail.reset_all_requested.connect(self._reset_selected_module)
+        self.detail.reset_all_requested.connect(
+            lambda: self.bulk_reset_requested.emit(self._selected or "")
+        )
         self.detail.param_reset_requested.connect(
             lambda alg_id: self._restore_parameter(self._selected, alg_id)
         )
@@ -782,7 +789,7 @@ class EditorTab(QWidget):
             row.set_value(value)
         # Only write to the device when the value actually changed; resetting
         # a whole preset must not flood it with identical commands.
-        if tracker.is_modified(key):
+        if not self._quiet and tracker.is_modified(key):
             self.parameter_changed.emit(module, alg_id, value)
         self.refresh_reset_states()
 
@@ -821,7 +828,8 @@ class EditorTab(QWidget):
             self.amp_mode.blockSignals(True)
             self.amp_mode.setCurrentIndex(1 if clone else 0)
             self.amp_mode.blockSignals(False)
-            self.amp_mode_changed.emit(clone)
+            if not self._quiet:
+                self.amp_mode_changed.emit(clone)
 
         self.refresh_reset_states()
 
@@ -846,15 +854,58 @@ class EditorTab(QWidget):
             self.volume.setValue(int(value))
             self.volume.blockSignals(False)
             self.volume_label.setText(str(int(value)))
-            self.volume_changed.emit(int(value))
+            if not self._quiet:
+                self.volume_changed.emit(int(value))
         if ("bpm",) in baseline and tracker.is_modified(("bpm",)):
             value = int(baseline[("bpm",)])
             self.bpm.blockSignals(True)
             self.bpm.setValue(value)
             self.bpm.blockSignals(False)
-            self.bpm_changed.emit(value)
+            if not self._quiet:
+                self.bpm_changed.emit(value)
         self.refresh_reset_states()
-        self.reset_all_requested.emit()
+        if not self._quiet:
+            self.reset_all_requested.emit()
+
+    def reset_frames(self, module: str) -> list[bytes]:
+        """Build one batch of writes that restores a pedal to its snapshot."""
+        tracker = self._tracker
+        if tracker is None:
+            return []
+        baseline = tracker.baseline
+        frames: list[bytes] = []
+
+        effect_key = ("effect", module)
+        if module != "NR" and tracker.is_modified(effect_key):
+            frames.append(writes.effect_type_frame(module, int(baseline[effect_key])))
+
+        state_key = ("module", module)
+        if tracker.is_modified(state_key):
+            frames.append(writes.module_state_frame(module, bool(baseline[state_key])))
+
+        for key, value in baseline.items():
+            if (
+                len(key) == 3
+                and key[0] == "param"
+                and key[1] == module
+                and tracker.is_modified(key)
+            ):
+                try:
+                    frames.append(writes.parameter_frame(module, int(key[2]), value))
+                except KeyError:
+                    LOGGER.warning("no write frame for %s", key)
+
+        if module in {"AMP", "CLONE"} and tracker.is_modified(("clone",)):
+            frames.append(writes.amp_mode_frame(bool(baseline[("clone",)])))
+        return frames
+
+    def apply_reset(self, module: str) -> None:
+        """Refresh one pedal's controls without re-sending the writes."""
+        self._quiet = True
+        try:
+            self.reset_module(module)
+        finally:
+            self._quiet = False
 
     # -- save target ---------------------------------------------------------
 
@@ -967,11 +1018,13 @@ class EditorTab(QWidget):
         # board belongs to another pedal, so do not change its on/off state.
         if module == self._selected:
             self.detail.set_enabled(on)
-        self.module_toggled.emit(module, bool(on))
+        if not self._quiet:
+            self.module_toggled.emit(module, bool(on))
 
     def _on_effect_changed(self, module: str, effect_id: int) -> None:
         self.chain.set_effect_name(module, self.detail.effect.currentText())
-        self.effect_changed.emit(module, effect_id)
+        if not self._quiet:
+            self.effect_changed.emit(module, effect_id)
 
     def refresh_theme(self) -> None:
         self.chain.refresh_theme()

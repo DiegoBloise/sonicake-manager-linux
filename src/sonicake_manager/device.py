@@ -94,6 +94,18 @@ class SonicakeDevice:
         self._transport.send(frame)
         return self.wait_ack(timeout=2.0, idle_timeout=0.3)
 
+    def write_batch(self, frames: list[bytes]) -> str:
+        """Send a group of edit-buffer writes and wait for the device once."""
+        if not frames:
+            return "ack"
+        send_many = getattr(self._transport, "send_frames", None)
+        if send_many is not None:
+            send_many(frames)
+        else:
+            for frame in frames:
+                self._transport.send(frame)
+        return self.wait_ack(timeout=2.5, idle_timeout=0.6)
+
     # -- write commands ----------------------------------------------------------
     # Edits apply to the device's edit buffer; call ``save_preset`` to persist.
 

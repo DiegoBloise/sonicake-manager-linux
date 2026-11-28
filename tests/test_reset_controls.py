@@ -124,7 +124,7 @@ def test_reset_all_only_writes_values_that_changed():
     rows[0].set_value(18)
     rows[0].value_changed.emit(18)
     writes.clear()
-    editor.reset_all_button.click()
+    editor._reset_all()
 
     assert writes == [("FX1", 0, 15)]
 
@@ -140,7 +140,7 @@ def test_module_button_restores_every_change_in_selected_pedal():
     editor._on_module_toggled("FX1", False)
     assert editor.detail.reset_all_button.isEnabled()
 
-    editor.detail.reset_all_button.click()
+    editor.reset_module("FX1")
     assert rows[0].current_value() == 15
     assert rows[1].current_value() == 50
     assert editor._states["FX1"] is True
@@ -155,7 +155,7 @@ def test_top_button_restores_global_values_too():
     assert editor.reset_all_button.isEnabled()
     assert tracker.dirty()
 
-    editor.reset_all_button.click()
+    editor._reset_all()
     assert editor.volume.value() == 15
     assert not tracker.dirty()
     assert not editor.reset_all_button.isEnabled()
@@ -183,7 +183,7 @@ def test_noise_gate_changes_can_be_restored():
     assert editor.detail.reset_all_button.isEnabled()
     assert editor.reset_all_button.isEnabled()
 
-    editor.reset_all_button.click()
+    editor._reset_all()
     assert rows[0].current_value() == 12
     assert not tracker.dirty()
     assert not rows[0].reset_button.isEnabled()
@@ -243,3 +243,41 @@ def test_effect_can_be_restored_from_module_button():
     editor.reset_module("FX1")
     assert editor.detail.effect.currentData() == 101
     assert not tracker.dirty()
+
+
+def test_reset_buttons_request_one_bulk_reset():
+    editor, tracker = _editor_with_snapshot()
+    requests = []
+    editor.bulk_reset_requested.connect(requests.append)
+    editor.reset_all_button.setEnabled(True)
+    editor.detail.reset_all_button.setEnabled(True)
+
+    editor.reset_all_button.click()
+    editor.detail.reset_all_button.click()
+    assert requests == ["", "FX1"]
+
+
+def test_reset_frames_are_built_only_for_changed_values():
+    editor, tracker = _editor_with_snapshot()
+    rows = {row.alg_id: row for row in editor.detail.rows}
+    rows[0].set_value(18)
+    rows[0].value_changed.emit(18)
+    editor._on_module_toggled("FX1", False)
+
+    frames = editor.reset_frames("FX1")
+    assert len(frames) == 2  # one parameter + one on/off, no effect change
+    assert editor.reset_frames("DLY") == []
+
+
+def test_apply_reset_updates_ui_without_emitting_writes():
+    editor, tracker = _editor_with_snapshot()
+    rows = {row.alg_id: row for row in editor.detail.rows}
+    writes = []
+    editor.parameter_changed.connect(lambda *args: writes.append(args))
+    rows[0].set_value(18)
+    rows[0].value_changed.emit(18)
+    writes.clear()
+
+    editor.apply_reset("FX1")
+    assert writes == []
+    assert rows[0].current_value() == 15

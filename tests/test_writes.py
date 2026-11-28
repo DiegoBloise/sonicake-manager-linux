@@ -66,6 +66,15 @@ def test_save_preset_slot_bounds():
         writes.save_preset_frame("X", 51)
 
 
+def test_write_batch_sends_all_frames_before_waiting():
+    frames = [writes.preset_volume_frame(15), writes.module_state_frame("FX1", True)]
+    transport = FakeTransport([ACK])
+    dev = SonicakeDevice(transport)
+    assert dev.write_batch(frames) == "ack"
+    assert transport.sent == frames
+    assert transport._responses == []  # waited only once for the whole batch
+
+
 def test_format_value_key():
     assert writes.format_value_key(5) == "5"
     assert writes.format_value_key(5.0) == "5"

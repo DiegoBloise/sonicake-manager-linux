@@ -190,3 +190,62 @@ def test_saved_slot_is_selected_after_group_switch_save(monkeypatch):
     assert saved == [(17, "Novo Nome")]
     assert applied == [(17, False)]  # freshly saved slot, not the first user slot
     assert window._pending_preset_selection is None
+
+
+def test_global_reset_reloads_preset_in_one_command(monkeypatch):
+    app = QApplication.instance() or QApplication([])
+    del app  # keep the application alive for the widgets
+    window = MainWindow()
+    window.dev = object()
+    window.current_index = 16
+    window.editor.setEnabled(False)
+
+    applied = []
+    monkeypatch.setattr(
+        window, "_apply_preset_selection", lambda *args: applied.append(args)
+    )
+    window.editor.bulk_reset_requested.emit("")
+    assert applied == [(16, False)]
+    assert window.editor.isEnabled()  # re-enabled after the batch
+
+
+def test_module_reset_sends_one_batch_and_keeps_other_changes():
+    app = QApplication.instance() or QApplication([])
+    del app  # keep the application alive for the widgets
+    window = MainWindow()
+
+    class FakeDev:
+        def __init__(self):
+            self.batches: list[list[bytes]] = []
+
+        def write_batch(self, frames):
+            self.batches.append(list(frames))
+            return "ack"
+
+        def __getattr__(self, _name):
+            return lambda *_args, **_kwargs: "ack"
+
+    dev = FakeDev()
+    window.dev = dev
+    state = {
+        "presetVolume": 15,
+        "presetBpm": 120,
+        "cloneMode": False,
+        "moduleStates": {"FX1": True, "DLY": True},
+        "selectedEffects": {},
+        "parameters": {},
+    }
+    window._changes.capture(state)
+    window._changes.set(("module", "FX1"), False)
+    window._changes.set(("module", "DLY"), False)
+    window.current_index = 0
+    window.editor.load_state(state, None)
+    window.editor.set_change_tracker(window._changes)
+
+    window.editor.bulk_reset_requested.emit("FX1")
+    assert len(dev.batches) == 1
+    assert len(dev.batches[0]) == 1  # only the changed FX1 switch
+    assert not window._changes.is_modified(("module", "FX1"))
+    assert window._changes.is_modified(("module", "DLY"))
+    assert window._changes.dirty()
+    assert window.editor.isEnabled()

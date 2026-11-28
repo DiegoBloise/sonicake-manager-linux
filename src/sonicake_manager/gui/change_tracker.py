@@ -89,6 +89,15 @@ class ChangeTracker:
         for key in [k for k in self.current if k[0] == "param" and k[1] == module]:
             del self.current[key]
 
+    def drop_module(self, module: str) -> None:
+        """Forget every edit for one pedal after it was restored."""
+        for key in [
+            key
+            for key in self.current
+            if len(key) >= 2 and key[0] in {"module", "effect", "param"} and key[1] == module
+        ]:
+            del self.current[key]
+
     def value(self, key: Key) -> Any:
         return self.current[key] if key in self.current else self.baseline.get(key)
 
