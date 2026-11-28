@@ -32,8 +32,19 @@ class SonicakeDevice:
 
     # -- transport plumbing ---------------------------------------------------
 
-    def request_payload(self, request_name: str, *, timeout: float = 5.0, idle_timeout: float = 0.6) -> bytes:
-        """Send a documented read request, reassemble any dump, return logical payload."""
+    def request_payload(
+        self,
+        request_name: str,
+        *,
+        timeout: float = 5.0,
+        idle_timeout: float = 0.6,
+        prefix: bytes | None = None,
+    ) -> bytes:
+        """Send a documented read request, reassemble any dump, return logical payload.
+
+        The device also broadcasts a live-state dump after some queries;
+        ``prefix`` lets callers pick the reply they actually asked for.
+        """
         if request_name not in REQUESTS:
             raise KeyError(f"unknown request: {request_name!r}")
         frame = bytes.fromhex(REQUESTS[request_name])
@@ -48,8 +59,13 @@ class SonicakeDevice:
                 parsed = parse_frame(message)
             except ValueError:
                 continue  # ignore non-Sonicake traffic / stray bytes
-            result = reassembler.add(parsed)
-            if result is not None:
+            try:
+                result = reassembler.add(parsed)
+            except ValueError as exc:
+                LOGGER.warning("ignoring stray frame in %s reply: %s", request_name, exc)
+                reassembler.reset()
+                continue
+            if result is not None and (prefix is None or result.startswith(prefix)):
                 payload = result
         if payload is None:
             raise DeviceError(f"incomplete dump for request {request_name!r}")
@@ -120,12 +136,16 @@ class SonicakeDevice:
 
     def preset_number_raw(self) -> bytes:
         """Current preset number as reported by the device (echo stripped)."""
-        payload = self.request_payload("numero", timeout=2.0, idle_timeout=0.3)
+        payload = self.request_payload(
+            "numero", timeout=2.0, idle_timeout=0.3, prefix=b"\x12\x43"
+        )
         return payload[2:] if payload[:2] == b"\x12\x43" else payload
 
     def preset_modified(self) -> bool:
         """True if the edit buffer has unsaved changes."""
-        payload = self.request_payload("modificado", timeout=2.0, idle_timeout=0.3)
+        payload = self.request_payload(
+            "modificado", timeout=2.0, idle_timeout=0.3, prefix=b"\x12\x45"
+        )
         if is_preset_modified(payload):
             return True
         if is_preset_saved(payload):
@@ -136,29 +156,45 @@ class SonicakeDevice:
         payload = self.request_payload("nomes", timeout=10.0, idle_timeout=0.6)
         if len(payload) < 2002:
             # Occasionally the first packet is lost; retry once.
+            LOGGER.warning("preset-name dump too short (%d bytes); retrying", len(payload))
             payload = self.request_payload("nomes", timeout=12.0, idle_timeout=0.8)
         return decode_preset_names(payload)
 
     def state(self) -> dict[str, Any]:
         payload = self.request_payload("estado", timeout=6.0, idle_timeout=0.8)
-        return decode_state(payload)
+        try:
+            return decode_state(payload)
+        except ValueError as exc:
+            # A packet in the multi-frame dump can be lost; retry once.
+            LOGGER.warning("%s; retrying estado dump", exc)
+            payload = self.request_payload("estado", timeout=8.0, idle_timeout=1.0)
+            return decode_state(payload)
 
     def globals(self) -> dict[str, Any]:
         payload = self.request_payload("globais", timeout=4.0, idle_timeout=0.4)
         return decode_globals(payload)
+
+    def _slot_names(self, request: str, decoder) -> list[str]:
+        payload = self.request_payload(request, timeout=4.0, idle_timeout=0.4)
+        try:
+            return decoder(payload)
+        except ValueError as exc:
+            LOGGER.warning("%s; retrying %s dump", exc, request)
+            payload = self.request_payload(request, timeout=8.0, idle_timeout=0.8)
+            return decoder(payload)
 
     def ir_names(self) -> bytes:
         """Raw payload of the IR-names dump (layout documented in docs/)."""
         return self.request_payload("nomes_ir", timeout=4.0, idle_timeout=0.4)
 
     def ir_name_list(self) -> list[str]:
-        return decode_ir_names(self.ir_names())
+        return self._slot_names("nomes_ir", decode_ir_names)
 
     def clone_names(self) -> bytes:
         return self.request_payload("nomes_clone", timeout=4.0, idle_timeout=0.4)
 
     def clone_name_list(self) -> list[str]:
-        return decode_clone_names(self.clone_names())
+        return self._slot_names("nomes_clone", decode_clone_names)
 
     def close(self) -> None:
         close = getattr(self._transport, "close", None)
