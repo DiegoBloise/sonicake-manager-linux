@@ -10,7 +10,7 @@ The goal is a fully native Linux experience for editing Sonicake processors: a P
 
 ## Features (implemented)
 
-![Current-preset editor](docs/screenshots/editor.png)
+![Current-preset editor](docs/screenshots/v0.2.0/editor.png)
 
 - USB-MIDI connection through the ALSA sequencer (ctypes over `libasound` — no compiled dependencies, works alongside PipeWire/JACK)
 - Device auto-discovery (Pocket Master and Q-series by name), or `SONICAKE_MIDI_ADDRESS=client:port`
@@ -110,14 +110,14 @@ This project is independent and not affiliated with Sonicake.
 
 The current-preset editor in different themes, captured from a Pocket Master:
 
-![Metal Riff theme](docs/screenshots/editor-metal-aggressive.png)
+![Metal Riff theme](docs/screenshots/v0.2.0/editor-metal-aggressive.png)
 
-![Midnight Neon theme](docs/screenshots/editor-midnight.png)
+![Midnight Neon theme](docs/screenshots/v0.2.0/editor-midnight.png)
 
-![Cyber PM theme](docs/screenshots/editor-cyber-soft.png)
+![Cyber PM theme](docs/screenshots/v0.2.0/editor-cyber-soft.png)
 
-![Jazz Lounge theme](docs/screenshots/editor-jazz-retro.png)
+![Jazz Lounge theme](docs/screenshots/v0.2.0/editor-jazz-retro.png)
 
-![Punk Magenta theme](docs/screenshots/editor-punk-balanced.png)
+![Punk Magenta theme](docs/screenshots/v0.2.0/editor-punk-balanced.png)
 
-![Sonicake Classic theme](docs/screenshots/editor-classic.png)
+![Sonicake Classic theme](docs/screenshots/v0.2.0/editor-classic.png)
