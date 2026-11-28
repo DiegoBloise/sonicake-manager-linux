@@ -19,14 +19,24 @@ STATE = {
     "parameters": {"FX1": {"Sustain": 15, "Vol": 50}},
 }
 
+NR_STATE = {
+    "presetVolume": 15,
+    "presetBpm": 120,
+    "cloneMode": False,
+    "moduleStates": {"NR": True},
+    "selectedEffects": {"NR": "Gate"},
+    "parameters": {"NR": {"THRE": 12}},
+}
 
-def _editor_with_snapshot():
+
+def _editor_with_snapshot(state=None, selected="FX1"):
+    state = state if state is not None else STATE
     app = QApplication.instance() or QApplication([])
     del app  # keep the application alive for the widgets
     editor = EditorTab()
     editor.setEnabled(True)
     tracker = ChangeTracker()
-    tracker.capture(STATE)
+    tracker.capture(state)
 
     editor.parameter_changed.connect(
         lambda module, alg, value: (
@@ -57,8 +67,8 @@ def _editor_with_snapshot():
             editor.refresh_reset_states(),
         )
     )
-    editor._selected = "FX1"  # start on the pedal described by STATE
-    editor.load_state(STATE, None)
+    editor._selected = selected  # start on the pedal described by the state
+    editor.load_state(state, None)
     editor.set_change_tracker(tracker)
     return editor, tracker
 
@@ -145,6 +155,28 @@ def test_toggling_another_pedal_does_not_change_right_panel_switch():
     assert editor.detail.switch.isChecked()  # panel still shows FX1, which is on
     editor._on_module_toggled("FX1", False)
     assert not editor.detail.switch.isChecked()
+
+
+def test_noise_gate_changes_can_be_restored():
+    editor, tracker = _editor_with_snapshot(NR_STATE, "NR")
+
+    assert tracker.original(("param", "NR", 0)) == 12
+    rows = {row.alg_id: row for row in editor.detail.rows}
+    assert 0 in rows
+
+    rows[0].set_value(18)
+    rows[0].value_changed.emit(18)
+    assert rows[0].reset_button.isEnabled()
+    assert editor.detail.reset_all_button.isEnabled()
+    assert editor.reset_all_button.isEnabled()
+
+    editor.reset_all_button.click()
+    assert rows[0].current_value() == 12
+    assert not tracker.dirty()
+    assert not rows[0].reset_button.isEnabled()
+    assert not editor.detail.reset_all_button.isEnabled()
+
+
 def test_effect_can_be_restored_from_module_button():
     editor, tracker = _editor_with_snapshot()
 

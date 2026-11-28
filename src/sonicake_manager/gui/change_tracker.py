@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .common import effect_catalog, effect_params
+from .common import effect_catalog, effect_id_from_name, effect_params
 
 Key = tuple[str, ...]
 
@@ -40,6 +40,9 @@ def _flatten(state: dict) -> tuple[dict[Key, Any], dict[str, int]]:
         effect_id = next(
             (fid for fid, name in effect_catalog(module) if name == effect_name), None
         )
+        if effect_id is None:
+            # NR has no effectTypes table; the device fixes it to Gate (id 1).
+            effect_id = effect_id_from_name(effect_name)
         if effect_id is None:
             continue
         effects[module] = effect_id

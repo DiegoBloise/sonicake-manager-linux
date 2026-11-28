@@ -194,6 +194,14 @@ def effect_catalog(module_name: str) -> list[tuple[int, str]]:
     return out
 
 
+def effect_id_from_name(effect_name: str) -> int | None:
+    """Resolve an effect name from the library (also used by fixed NR/Gate)."""
+    for key, spec in effect_library().items():
+        if str(spec.get("name", "")) == str(effect_name):
+            return int(key)
+    return None
+
+
 def effect_params(effect_id: int) -> list[dict]:
     """Alg descriptors (name, algId, min, max, step…) for an effect id."""
     spec = effect_library().get(str(effect_id), {})
