@@ -5,15 +5,37 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLabel
 
 from sonicake_manager.gui.common import preset_entry_label
 from sonicake_manager.gui.editor_tab import EditorTab
+from sonicake_manager.i18n import t
 
 
 def test_preset_entry_label():
     assert preset_entry_label(32, "Meu Tom") == "P33 - Meu Tom"
     assert preset_entry_label(32, "") == "P33"
+
+
+def test_left_combo_is_named_preset_and_groups_factory():
+    app = QApplication.instance() or QApplication([])
+    del app  # keep the application alive for the widgets
+    editor = EditorTab()
+    editor.setEnabled(True)
+    captions = [label.text() for label in editor.findChildren(QLabel)]
+    assert t("editor_preset_label") in captions
+    assert t("editor_preset_slot") in captions  # only the save panel keeps "Slot"
+
+    editor.set_presets(["" for _ in range(100)], 32)
+    combo = editor.preset_combo
+    assert combo.count() == 101
+    assert combo.itemData(50) is None  # separator between the two groups
+    assert combo.itemData(51) == 50
+    assert combo.itemData(100) == 99
+    assert combo.currentData() == 32
+
+    editor.set_current(99)
+    assert combo.currentData() == 99
 
 
 def test_save_mode_hides_floppy_and_global_reset():

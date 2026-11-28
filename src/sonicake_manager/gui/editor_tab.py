@@ -511,7 +511,7 @@ class EditorTab(QWidget):
 
         header = QHBoxLayout()
         header.setContentsMargins(0, 0, 0, 0)
-        header.addWidget(_field(t("editor_preset_slot"), self.preset_combo))
+        header.addWidget(_field(t("editor_preset_label"), self.preset_combo))
         header.addSpacing(10)
         header.addWidget(_field(t("editor_amp_mode"), self.amp_mode))
         header.addWidget(_field(t("editor_volume"), self.volume))
@@ -561,8 +561,13 @@ class EditorTab(QWidget):
         index = int(data)
         self.preset_selection_requested.emit(index, index >= 50)
 
+    @staticmethod
+    def _preset_row(index: int) -> int:
+        """Row in the combo for a preset index (a separator precedes factory)."""
+        return index if index < 50 else index + 1
+
     def set_presets(self, names: list[str], current_index: int | None = None) -> None:
-        """Populate the slot dropdown with the device's preset names."""
+        """Populate the preset dropdown with user and factory groups."""
         self._preset_names = list(names)
         self._loading_presets = True
         try:
@@ -574,8 +579,9 @@ class EditorTab(QWidget):
                 self.preset_combo.addItem(preset_entry_label(index, name), index)
                 if index < 50:
                     self.save_slot.setItemText(index, preset_entry_label(index, name))
-            if current_index is not None and 0 <= current_index < self.preset_combo.count():
-                self.preset_combo.setCurrentIndex(current_index)
+            self.preset_combo.insertSeparator(50)
+            if current_index is not None and 0 <= current_index < 100:
+                self.preset_combo.setCurrentIndex(self._preset_row(current_index))
             else:
                 self.preset_combo.setCurrentIndex(-1)
         finally:
@@ -584,12 +590,12 @@ class EditorTab(QWidget):
             self._loading_presets = False
 
     def set_current(self, index: int | None) -> None:
-        """Update the highlighted slot without emitting a selection request."""
-        if index is None or not 0 <= index < self.preset_combo.count():
+        """Update the highlighted preset without emitting a selection request."""
+        if index is None or not 0 <= index < 100:
             return
         self._loading_presets = True
         try:
-            self.preset_combo.setCurrentIndex(index)
+            self.preset_combo.setCurrentIndex(self._preset_row(index))
         finally:
             self._loading_presets = False
 
