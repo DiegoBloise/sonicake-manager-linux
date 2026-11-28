@@ -5,6 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QComboBox,
     QFrame,
     QHBoxLayout,
@@ -406,6 +407,7 @@ class EditorTab(QWidget):
     save_target_cancelled = Signal()
     reset_all_requested = Signal()
     preset_selection_requested = Signal(int, bool)  # index (0-99), factory
+    preset_group_requested = Signal(bool)           # True = factory group
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -427,20 +429,32 @@ class EditorTab(QWidget):
         self.preset_combo.setMinimumWidth(150)
         self.preset_combo.currentIndexChanged.connect(self._on_preset_index)
 
-        self.preset_group_button = QToolButton()
-        self.preset_group_button.setObjectName("presetGroupButton")
-        self.preset_group_button.setCheckable(True)
-        self.preset_group_button.setCursor(Qt.PointingHandCursor)
-        self.preset_group_button.toggled.connect(self._on_preset_group_toggled)
+        self.user_preset_button = QToolButton()
+        self.user_preset_button.setObjectName("userPresetButton")
+        self.factory_preset_button = QToolButton()
+        self.factory_preset_button.setObjectName("factoryPresetButton")
+        for button in (self.user_preset_button, self.factory_preset_button):
+            button.setCheckable(True)
+            button.setCursor(Qt.PointingHandCursor)
+        self.preset_group = QButtonGroup(self)
+        self.preset_group.setExclusive(True)
+        self.preset_group.addButton(self.user_preset_button, 0)
+        self.preset_group.addButton(self.factory_preset_button, 1)
+        self.preset_group.idClicked.connect(self._on_preset_group_clicked)
         self._preset_factory = False
         self._current_preset_index: int | None = None
-        self._update_preset_group_button()
+        self._update_preset_group_buttons()
 
         preset_row = QHBoxLayout()
         preset_row.setContentsMargins(0, 0, 0, 0)
         preset_row.setSpacing(6)
         preset_row.addWidget(self.preset_combo, stretch=1)
-        preset_row.addWidget(self.preset_group_button)
+        group_row = QHBoxLayout()
+        group_row.setContentsMargins(0, 0, 0, 0)
+        group_row.setSpacing(0)
+        group_row.addWidget(self.user_preset_button)
+        group_row.addWidget(self.factory_preset_button)
+        preset_row.addLayout(group_row)
         preset_host = QWidget()
         preset_host.setLayout(preset_row)
 
@@ -579,13 +593,16 @@ class EditorTab(QWidget):
         index = int(data)
         self.preset_selection_requested.emit(index, index >= 50)
 
-    def _update_preset_group_button(self) -> None:
+    def _update_preset_group_buttons(self) -> None:
         factory = self._preset_factory
-        button = self.preset_group_button
-        button.blockSignals(True)
-        button.setChecked(factory)
-        button.blockSignals(False)
-        button.setText(t("editor_preset_factory" if factory else "editor_preset_user"))
+        self.user_preset_button.setText(t("editor_preset_user"))
+        self.factory_preset_button.setText(t("editor_preset_factory"))
+        self.preset_group.blockSignals(True)
+        try:
+            self.user_preset_button.setChecked(not factory)
+            self.factory_preset_button.setChecked(factory)
+        finally:
+            self.preset_group.blockSignals(False)
 
     def _fill_preset_combo(self, current_index: int | None) -> None:
         """Show one group of 50 presets; item data stays the absolute index."""
@@ -608,13 +625,16 @@ class EditorTab(QWidget):
         finally:
             self.preset_combo.blockSignals(False)
             self._loading_presets = False
-        self._update_preset_group_button()
+        self._update_preset_group_buttons()
 
-    def _on_preset_group_toggled(self, factory: bool) -> None:
-        if bool(factory) == self._preset_factory:
+    def _on_preset_group_clicked(self, group_id: int) -> None:
+        factory = bool(group_id)
+        if factory == self._preset_factory:
             return
-        self._preset_factory = bool(factory)
-        self._fill_preset_combo(self._current_preset_index)
+        # The group only changes after the preset switch is accepted; keep
+        # the current button checked while the save prompt is open.
+        self._update_preset_group_buttons()
+        self.preset_group_requested.emit(factory)
 
     def set_presets(self, names: list[str], current_index: int | None = None) -> None:
         """Populate the preset dropdowns with names from the device."""
@@ -948,7 +968,8 @@ class EditorTab(QWidget):
         self.chain.refresh_theme()
         self.detail.refresh_theme()
         reapply_style(self.preset_combo)
-        reapply_style(self.preset_group_button)
+        reapply_style(self.user_preset_button)
+        reapply_style(self.factory_preset_button)
         self._update_save_button()
 
     # -- populate / clear ----------------------------------------------------

@@ -136,6 +136,7 @@ class MainWindow(QMainWindow):
         self.editor.save_requested.connect(self._on_save_from_editor)
         self.editor.save_target_cancelled.connect(self._on_save_target_cancelled)
         self.editor.preset_selection_requested.connect(self._on_editor_preset_selected)
+        self.editor.preset_group_requested.connect(self._on_editor_preset_group_requested)
         self.editor.set_change_tracker(self._changes)
 
         self.presets.select_requested.connect(self._on_select_preset)
@@ -544,6 +545,10 @@ class MainWindow(QMainWindow):
             ack = dev.select_preset(number, factory=factory)
         self._ack(ack)
         self._on_refresh_after_select(index)
+
+    def _on_editor_preset_group_requested(self, factory: bool) -> None:
+        """Switch to the first preset of the chosen user/factory group."""
+        self._on_editor_preset_selected(50 if factory else 0, factory)
 
     def _on_editor_preset_selected(self, index: int, factory: bool) -> None:
         """Switch presets from the editor, offering to save pending edits."""

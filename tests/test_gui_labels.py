@@ -36,19 +36,28 @@ def test_left_combo_is_named_preset_and_groups_factory():
     assert combo.itemData(49) == 49
     assert combo.currentData() == 32
     assert combo.itemText(32) == "P33 - Meu Tom"
-    assert editor.preset_group_button.text() == t("editor_preset_user")
+    assert editor.user_preset_button.isChecked()
+    assert editor.user_preset_button.text() == t("editor_preset_user")
+    assert editor.factory_preset_button.text() == t("editor_preset_factory")
 
-    editor.preset_group_button.click()
+    requests = []
+    editor.preset_group_requested.connect(requests.append)
+    editor.factory_preset_button.click()
+    assert requests == [True]
+    assert editor.user_preset_button.isChecked()  # mode stays until accepted
+
+    editor.set_current(50)  # accepted switch: first factory preset
+    assert editor.factory_preset_button.isChecked()
     assert combo.count() == 50
     assert combo.itemData(0) == 50
     assert combo.itemData(49) == 99
     assert combo.itemText(20) == "F21 - Fabrica"
-    assert editor.preset_group_button.text() == t("editor_preset_factory")
+    assert combo.currentData() == 50
 
     editor.set_current(99)
     assert combo.currentData() == 99
     editor.set_current(10)
-    assert not editor.preset_group_button.isChecked()
+    assert editor.user_preset_button.isChecked()
     assert combo.currentData() == 10
 
 
