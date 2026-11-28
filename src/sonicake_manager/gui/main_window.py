@@ -174,14 +174,18 @@ class MainWindow(QMainWindow):
         unsaved = bool(unsaved)
         self.unsaved_label.setText(t("status_unsaved") if unsaved else "")
         self.editor.set_dirty(unsaved)
+        # set_dirty() short-circuits when the flag did not change, but the
+        # individual reset buttons still need to follow the edited values.
+        self.editor.refresh_reset_states()
+
+    def _mark_change(self, key: tuple, value: object) -> None:
+        """Record one manual edit and refresh the unsaved indicator."""
+        self._set_unsaved(self._changes.set(key, value))
 
     def _sync_unsaved(self) -> None:
-        if self.dev is None:
-            return
-        try:
-            self._set_unsaved(self.dev.preset_modified())
-        except DeviceError:
-            pass
+        # The hardware flag is sticky (it stays set even when the value is
+        # restored), so the local snapshot is the source of truth here.
+        self._set_unsaved(self._changes.dirty())
 
     def _busy(self, text: str):
         from .common import busy_cursor
@@ -260,6 +264,7 @@ class MainWindow(QMainWindow):
             self.slots.setEnabled(False)
             self.globals_tab.setEnabled(False)
             self.connect_action.setText(t("action_connect"))
+            self._changes.reset()
             self._set_unsaved(False)
             self._set_status(t("status_disconnected"))
 
@@ -272,12 +277,19 @@ class MainWindow(QMainWindow):
     def _reload_all(self) -> None:
         assert self.dev is not None
         state = self.dev.state()
-        raw = self.dev.preset_number_raw()
-        index = None
-        if len(raw) >= 2:
-            index = raw[0] | (raw[1] << 8)
-            self.current_index = index
+        try:
+            raw = self.dev.preset_number_raw()
+        except DeviceError as exc:
+            LOGGER.warning("could not read current preset number: %s", exc)
+            raw = b""
+        index = preset_index_from_raw(raw)
+        if index is not None and not 0 <= index <= 99:
+            LOGGER.warning("device reported out-of-range preset index %s", index)
+            index = None
+        # Reflect the slot already selected on the pedal in both browsers.
+        self.current_index = index
         self.editor.load_state(state, preset_label(index) if index is not None else None)
+        self._changes.capture(state)
         names = self.dev.preset_names()
         self._preset_names = list(names)
         self.editor.set_presets(names, index)
@@ -373,7 +385,7 @@ class MainWindow(QMainWindow):
             return
         with self._busy(t("status_writing")):
             self._ack(dev.set_module_state(module, on))
-        self._set_unsaved(True)
+        self._mark_change(("module", module), on)
 
     def _on_effect_changed(self, module: str, effect_id: int) -> None:
         dev = self._require_device()
@@ -381,7 +393,10 @@ class MainWindow(QMainWindow):
             return
         with self._busy(t("status_writing")):
             self._ack(dev.set_effect_type(module, effect_id))
-        self._set_unsaved(True)
+        # Params belong to the previous effect; forget them so switching back
+        # to it restores the clean baseline.
+        self._changes.drop_parameters(module)
+        self._mark_change(("effect", module), effect_id)
         QTimer.singleShot(250, self._reload_state_after_effect)
 
     def _reload_state_after_effect(self) -> None:
@@ -401,6 +416,7 @@ class MainWindow(QMainWindow):
             self.current_index = index
         self.editor.load_state(state, preset_label(index) if index is not None else None)
         self.editor.set_current(index)
+        self.editor.refresh_reset_states()
 
     def _on_parameter_changed(self, module: str, alg_id: int, value) -> None:
         dev = self._require_device()
@@ -408,7 +424,7 @@ class MainWindow(QMainWindow):
             return
         with self._busy(t("status_writing")):
             self._ack(dev.set_parameter(module, alg_id, value))
-        self._set_unsaved(True)
+        self._mark_change(("param", module, alg_id), value)
 
     def _on_volume_changed(self, value: int) -> None:
         dev = self._require_device()
@@ -416,7 +432,7 @@ class MainWindow(QMainWindow):
             return
         with self._busy(t("status_writing")):
             self._ack(dev.set_preset_volume(value))
-        self._set_unsaved(True)
+        self._mark_change(("volume",), value)
 
     def _on_bpm_changed(self, value: int) -> None:
         dev = self._require_device()
@@ -424,7 +440,7 @@ class MainWindow(QMainWindow):
             return
         with self._busy(t("status_writing")):
             self._ack(dev.set_bpm(value))
-        self._set_unsaved(True)
+        self._mark_change(("bpm",), value)
 
     def _on_amp_mode_changed(self, clone: bool) -> None:
         dev = self._require_device()
@@ -432,7 +448,7 @@ class MainWindow(QMainWindow):
             return
         with self._busy(t("status_writing")):
             self._ack(dev.set_amp_mode(clone))
-        self._set_unsaved(True)
+        self._mark_change(("clone",), clone)
 
     # -- presets -----------------------------------------------------------------
 
@@ -537,10 +553,9 @@ class MainWindow(QMainWindow):
             return
         if index == self.current_index:
             return
-        try:
-            modified = dev.preset_modified()
-        except DeviceError:
-            modified = False
+        # Use the local comparison: the hardware flag stays set even after
+        # the user restores the original value.
+        modified = self._changes.dirty()
         if modified:
             slot = preset_label(index) or str(index + 1)
             answer = QMessageBox.question(
