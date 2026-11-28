@@ -408,9 +408,18 @@ def build_palette(
     )
 
 
+def _unsaved_marker_color(palette: ThemePalette) -> str:
+    """Bright complement of the accent, so pedal markers stand out."""
+    hue = palette.color("accent").hue()
+    if hue < 0:  # grayscale accent
+        return "#ffd166"
+    return QColor.fromHsv((hue + 180) % 360, 220, 255).name()
+
+
 def stylesheet(palette: ThemePalette) -> str:
     """Generate the application stylesheet for a palette."""
     c = palette.css
+    marker_color = _unsaved_marker_color(palette)
     style = palette.style
     radius = style.rounding
     small = max(2, radius - 4)
@@ -553,7 +562,7 @@ def stylesheet(palette: ThemePalette) -> str:
             min-width: 42px;
         }}
         QLabel#pedalName {{ color: {c('text')}; font-weight: {weight}; font-size: 12px; }}
-        QLabel#pedalName[modified="true"] {{ color: {c('accent')}; }}
+        QLabel#pedalName[modified="true"] {{ color: {marker_color}; }}
         QLabel#pedalEffect {{ color: {c('muted')}; font-size: 11px; }}
         QLabel#led {{
             background: transparent;

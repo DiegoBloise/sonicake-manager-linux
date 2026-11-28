@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QApplication
 
 from sonicake_manager.gui.change_tracker import ChangeTracker
 from sonicake_manager.gui.editor_tab import EditorTab
+from sonicake_manager.gui.theme import _unsaved_marker_color, theme_manager
 from sonicake_manager.i18n import t
 
 STATE = {
@@ -197,24 +198,26 @@ def test_edits_survive_switching_to_another_pedal_and_back():
 def test_pedal_shows_unsaved_indicator_only_while_modified():
     editor, tracker = _editor_with_snapshot()
     pedal = editor.chain.pedals["FX1"]
-    assert "★" not in pedal.name.text()
+    assert "●" not in pedal.name.text()
 
     rows = {row.alg_id: row for row in editor.detail.rows}
     rows[0].set_value(18)
     rows[0].value_changed.emit(18)
-    assert "★" in pedal.name.text()
+    assert "●" in pedal.name.text()
     assert pedal.name.property("modified") is True
     assert t("editor_pedal_modified") in pedal.toolTip()
+    palette = theme_manager().palette
+    assert _unsaved_marker_color(palette) != palette.css("accent")
 
     editor._on_pedal_selected("DLY")
-    assert "★" in pedal.name.text()  # survives the panel rebuild
-    assert "★" not in editor.chain.pedals["DLY"].name.text()
+    assert "●" in pedal.name.text()  # survives the panel rebuild
+    assert "●" not in editor.chain.pedals["DLY"].name.text()
 
     editor._on_pedal_selected("FX1")
     rows = {row.alg_id: row for row in editor.detail.rows}
     rows[0].set_value(15)
     rows[0].value_changed.emit(15)
-    assert "★" not in pedal.name.text()
+    assert "●" not in pedal.name.text()
     assert not tracker.dirty()
 
 

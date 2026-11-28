@@ -437,7 +437,7 @@ class PedalWidget(QFrame):
 
     def _apply_modified(self) -> None:
         text = f"{self.module} · {module_label(self.module)}"
-        self.name.setText(text + (" ★" if self._modified else ""))
+        self.name.setText(text + (" ●" if self._modified else ""))
         self.name.setProperty("modified", self._modified)
         reapply_style(self.name)
         suffix = f" — {t('editor_pedal_modified')}" if self._modified else ""
@@ -671,9 +671,9 @@ class ChainPanel(QScrollArea):
             metrics = pedal.name.fontMetrics()
             candidates = [
                 metrics.horizontalAdvance(pedal.name.text()),
-                # Reserve space for the unsaved star so pedals never resize
+                # Reserve space for the unsaved dot so pedals never resize
                 # when an edit is made or undone.
-                metrics.horizontalAdvance(pedal.name.text() + " ★"),
+                metrics.horizontalAdvance(pedal.name.text() + " ●"),
                 metrics.horizontalAdvance(pedal.effect_name.text()),
             ]
             names = [name for _, name in effect_catalog(module)]
