@@ -209,11 +209,12 @@ class DetailPanel(QWidget):
         layout.addLayout(effect_row)
         layout.addWidget(QLabel(t("editor_parameters")))
         layout.addWidget(self.scroll, stretch=1)
-        layout.addWidget(self.hint)
 
+        # Keep the descriptor on the same row as the reset button instead of
+        # letting it drop onto its own line above the footer.
         footer = QHBoxLayout()
         footer.setContentsMargins(0, 0, 0, 0)
-        footer.addStretch(1)
+        footer.addWidget(self.hint, stretch=1)
         self.reset_all_button = QToolButton()
         self.reset_all_button.setObjectName("moduleResetButton")
         self.reset_all_button.setText("↺")
@@ -809,15 +810,20 @@ class EditorTab(QWidget):
         self.save_slot.blockSignals(False)
         self.save_name.setText(name)
         self.save_name.setToolTip(t("editor_save_hint"))
-        self.save_button.hide()
-        self.save_target_panel.setVisible(True)
+        self._set_save_target_visible(True)
         self.save_name.setFocus()
         self.save_name.selectAll()
 
+    def _set_save_target_visible(self, visible: bool) -> None:
+        """Swap the header buttons for the inline save panel and back."""
+        self.save_target_panel.setVisible(visible)
+        # Both header actions belong to the normal editing mode.
+        self.save_button.setVisible(not visible)
+        self.reset_all_button.setVisible(not visible)
+
     def _hide_save_target(self) -> None:
         was_open = not self.save_target_panel.isHidden()
-        self.save_target_panel.hide()
-        self.save_button.show()
+        self._set_save_target_visible(False)
         self._save_target_pending = False
         if was_open:
             self.save_target_cancelled.emit()
@@ -839,8 +845,7 @@ class EditorTab(QWidget):
         self.save_name.setToolTip(t("editor_save_hint"))
         self._save_target_name = name
         self._save_target_pending = True
-        self.save_target_panel.hide()
-        self.save_button.show()
+        self._set_save_target_visible(False)
         self.save_requested.emit()
 
     def save_target(self) -> tuple[int | None, str]:

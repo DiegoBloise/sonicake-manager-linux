@@ -75,6 +75,17 @@ def _editor_with_snapshot(state=None, selected="FX1"):
     return editor, tracker
 
 
+def test_hint_and_reset_button_share_the_same_row():
+    editor, tracker = _editor_with_snapshot()
+    editor.detail.show()
+    QApplication.processEvents()
+    hint = editor.detail.hint
+    button = editor.detail.reset_all_button
+    hint_y = hint.mapToGlobal(hint.rect().center()).y()
+    button_y = button.mapToGlobal(button.rect().center()).y()
+    assert abs(hint_y - button_y) <= 2
+
+
 def test_per_parameter_button_restores_only_that_value():
     editor, tracker = _editor_with_snapshot()
     rows = {row.alg_id: row for row in editor.detail.rows}

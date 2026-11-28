@@ -16,6 +16,31 @@ def test_preset_entry_label():
     assert preset_entry_label(32, "") == "P33"
 
 
+def test_save_mode_hides_floppy_and_global_reset():
+    app = QApplication.instance() or QApplication([])
+    del app  # keep the application alive for the widgets
+    editor = EditorTab()
+    editor.setEnabled(True)
+    editor.set_presets(["" for _ in range(100)], 0)
+
+    assert not editor.save_button.isHidden()
+    assert not editor.reset_all_button.isHidden()
+
+    editor.show_save_target()
+    assert editor.save_button.isHidden()
+    assert editor.reset_all_button.isHidden()
+
+    editor.save_cancel.click()
+    assert not editor.save_button.isHidden()
+    assert not editor.reset_all_button.isHidden()
+
+    editor.show_save_target()
+    editor.save_name.setText("Meu Tom")
+    editor.save_confirm.click()
+    assert not editor.save_button.isHidden()
+    assert not editor.reset_all_button.isHidden()
+
+
 def test_save_dropdown_shows_names_and_keeps_case():
     app = QApplication.instance() or QApplication([])
     del app  # keep the application alive for the widgets
