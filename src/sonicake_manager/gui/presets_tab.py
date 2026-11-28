@@ -100,7 +100,7 @@ class PresetsTab(QWidget):
         self.select_requested.emit(index, index >= 50)
 
     def _emit_save(self) -> None:
-        name = self.name_edit.text().strip().upper()
-        if not is_valid_name(name):
+        name = self.name_edit.text()
+        if not name.strip() or not is_valid_name(name):
             return
         self.save_requested.emit(name, self.slot_spin.value())

@@ -7,10 +7,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from sonicake_manager.decode import collapse_hex, decode_preset_names
 from sonicake_manager.names import decode_name, encode_name
+from sonicake_manager.validation import is_valid_name
 
 
 def test_name_roundtrip():
     assert decode_name(encode_name("MEU TOM")) == "MEU TOM"
+
+
+def test_name_roundtrip_preserves_case_and_spaces():
+    name = "Ab Cd eF 1"  # 10 characters, mixed case and inner spaces
+    assert len(name) == 10
+    assert is_valid_name(name)
+    assert decode_name(encode_name(name)) == name
 
 
 def test_decode_stops_at_padding():

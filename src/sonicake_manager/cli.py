@@ -187,7 +187,6 @@ def cmd_import_preset(args) -> int:
             return 1
         if args.save_slot is not None:
             name = args.name or (data.get("slot") or {}).get("name") or "PRESET"
-            name = name.upper()
             if not is_valid_name(name):
                 _eprint(f"error: invalid preset name {name!r}")
                 return 2
