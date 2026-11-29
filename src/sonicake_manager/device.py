@@ -106,6 +106,13 @@ class SonicakeDevice:
                 self._transport.send(frame)
         return self.wait_ack(timeout=2.5, idle_timeout=0.6)
 
+    # -- live MIDI controls -----------------------------------------------------
+    # These are fire-and-forget: the pedal does not ACK short MIDI messages.
+
+    def send_control(self, cc: int, value: int, channel: int = 0) -> None:
+        """Send a MIDI CC (tuner, looper, and similar live controls)."""
+        self._transport.send_control(cc, value, channel)
+
     # -- write commands ----------------------------------------------------------
     # Edits apply to the device's edit buffer; call ``save_preset`` to persist.
 

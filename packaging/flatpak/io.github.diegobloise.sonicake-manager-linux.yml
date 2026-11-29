@@ -12,12 +12,14 @@ cleanup-commands:
 build-options:
   env:
     - BASEAPP_REMOVE_WEBENGINE=1
-    - BASEAPP_DISABLE_NUMPY=1
 
 finish-args:
   - --share=ipc
   - --socket=wayland
   - --socket=fallback-x11
+  # QtMultimedia needs the PulseAudio/PipeWire socket or the input/output
+  # lists stay empty (the Pocket Master disappears in Jam Session).
+  - --socket=pulseaudio
   # ALSA sequencer needs access to /dev/snd/seq. Flatpak has no dedicated
   # sound-only device permission, so USB-MIDI requires --device=all.
   - --device=all

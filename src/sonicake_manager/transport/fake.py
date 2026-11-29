@@ -10,6 +10,7 @@ class FakeTransport:
 
     def __init__(self, responses: list[bytes] | None = None) -> None:
         self.sent: list[bytes] = []
+        self.controls: list[tuple[int, int, int]] = []
         self._responses = list(responses or [])
 
     def send(self, frame: bytes) -> None:
@@ -20,6 +21,9 @@ class FakeTransport:
             self.sent.append(frame)
             if delay:
                 time.sleep(delay)
+
+    def send_control(self, cc: int, value: int, channel: int = 0) -> None:
+        self.controls.append((cc, value, channel))
 
     def recv(self, timeout: float = 0.0, idle_timeout: float = 0.0) -> list[bytes]:
         # One message per poll, like a real ALSA read; use request() for dumps.
