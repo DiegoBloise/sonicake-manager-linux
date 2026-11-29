@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QSignalBlocker, QSize, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QFormLayout,
@@ -224,6 +224,8 @@ class SessionTab(QWidget):
         self.monitor_button.toggled.connect(self._on_monitor_toggled)
         self.gain_slider.valueChanged.connect(self._on_gain_changed)
         self.backend_combo.currentIndexChanged.connect(self._on_backend_changed)
+        self.input_combo.currentIndexChanged.connect(self._on_device_selection_changed)
+        self.output_combo.currentIndexChanged.connect(self._on_device_selection_changed)
         self.pedal_tuner_button.toggled.connect(self._on_pedal_tuner)
         self.set_device_connected(False)
 
@@ -292,27 +294,29 @@ class SessionTab(QWidget):
         """(Re)fill Input/Output from the audio server, keeping the selection."""
         previous_input = self.input_combo.currentData()
         previous_output = self.output_combo.currentData()
-        self.input_combo.clear()
-        self.output_combo.clear()
-        for device in input_devices():
-            self.input_combo.addItem(device.description(), device)
-        for device in output_devices():
-            self.output_combo.addItem(device.description(), device)
+        # Rebuilding the lists must not look like a user device change.
+        with QSignalBlocker(self.input_combo), QSignalBlocker(self.output_combo):
+            self.input_combo.clear()
+            self.output_combo.clear()
+            for device in input_devices():
+                self.input_combo.addItem(device.description(), device)
+            for device in output_devices():
+                self.output_combo.addItem(device.description(), device)
 
-        def select(combo, previous) -> bool:
-            if previous is None:
+            def select(combo, previous) -> bool:
+                if previous is None:
+                    return False
+                for index in range(combo.count()):
+                    if combo.itemData(index).id() == previous.id():
+                        combo.setCurrentIndex(index)
+                        return True
                 return False
-            for index in range(combo.count()):
-                if combo.itemData(index).id() == previous.id():
-                    combo.setCurrentIndex(index)
-                    return True
-            return False
 
-        if not select(self.input_combo, previous_input):
-            preferred = preferred_input()
-            if preferred is not None:
-                select(self.input_combo, preferred)
-        select(self.output_combo, previous_output)
+            if not select(self.input_combo, previous_input):
+                preferred = preferred_input()
+                if preferred is not None:
+                    select(self.input_combo, preferred)
+            select(self.output_combo, previous_output)
         self._devices_loaded = True
         if notify:
             self.status_message.emit(t("session_devices_reloaded"))
@@ -373,6 +377,27 @@ class SessionTab(QWidget):
         if fallback_reason is not None:
             status = f"{status} · {fallback_reason}"
         self.audio_status.setText(status)
+
+    def _on_device_selection_changed(self, *_args) -> None:
+        """Switch the live stream as soon as Input or Output is changed."""
+        if not self.engine.active:
+            return
+        source = self.input_combo.currentData()
+        sink = self.output_combo.currentData()
+        if source is None or sink is None:
+            return
+        self.engine.stop()
+        try:
+            self.engine.start(source, sink)
+        except RuntimeError as exc:
+            self.audio_status.setText(str(exc))
+            self._uncheck_monitor()
+            self._notify_active()
+            return
+        self._apply_audio_settings()
+        self._set_live_status(source, sink)
+        self._update_latency()
+        self._notify_active()
 
     def _stop_audio(self) -> None:
         if self.engine.active:
