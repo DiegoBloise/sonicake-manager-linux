@@ -34,6 +34,21 @@ It deliberately does **not**:
 
 Always inspect the export with a JSON viewer before importing. `--yes` is required because every write goes straight to the device's live edit buffer.
 
+## GUI import/export
+
+In the desktop app the icon-only buttons beside BPM are **Import** and
+**Export**. Both are disabled until a pedal is connected.
+
+- **Export** reads the current edit buffer, asks for a filename (default
+  `sonicake-<slot>.json`) and writes the same document as the CLI.
+- **Import** opens a JSON file and validates `format`, `version`, the `state`
+  object and every replayable field *before* sending anything to the pedal.
+  It then asks for confirmation; after confirming, it replays the state into
+  the live edit buffer, re-reads the result and marks it as unsaved. Save to
+  a user slot to make it permanent. Invalid files are rejected with a warning
+  and leave the pedal untouched. The GUI has no `--yes` flag: the dialog is
+  the confirmation.
+
 ## Full backup
 
 `sonicake-manager backup-all backup.json --bank all --yes` selects every preset once, reads each edit-buffer state, and stores all slots in one JSON document. It restores the originally selected preset afterwards.

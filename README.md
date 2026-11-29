@@ -18,7 +18,7 @@ The goal is a fully native Linux experience for editing Sonicake processors: a P
 - State decode: volume, BPM, module on/off, selected effects, per-module parameters, signal chain, footswitch assignments
 - Edit the edit buffer: module on/off, effect selection, parameters, chain order, preset volume, amp mode, footswitch assignment
 - Save the buffer to any of the 50 user slots
-- Export the current edit buffer to JSON and replay it into the buffer (`export` / `import-preset --yes`)
+- Preset JSON export/import from the GUI (icon buttons beside BPM) or CLI (`export` / `import-preset --yes`); GUI imports are validated before any write reaches the pedal
 - Whole-bank backup export (backup-only): `backup-all backup.json --bank all --yes`
 - PySide6 GUI (current-preset editor, preset browser, IR/clone slot listing, global settings, unsaved-changes indicator) with English and Portuguese translations
 - Experimental **Jam Session** view (toolbar pair beside settings): live guitar monitoring with optional low-latency JACK backend and software tuner; metronome/drum panels are visual placeholders (see [docs/session.md](docs/session.md))
@@ -41,8 +41,9 @@ See [docs/devices.md](docs/devices.md). Developed and verified against a **Pocke
 ## Requirements
 
 - Linux with ALSA (any distribution)
-- Python ≥ 3.11
+- Python ≥ 3.11 (`PySide6` and `numpy` are installed as package dependencies)
 - `libasound` (always present on ALSA systems)
+- For Jam Session: a running audio server (PipeWire/PulseAudio or JACK). Low-latency monitoring uses PipeWire-JACK/JACK when available; the Qt backend works without it.
 
 ## Install from source
 
@@ -63,7 +64,9 @@ pip install git+https://github.com/DiegoBloise/sonicake-manager-linux.git
 
 The GUI starts disconnected; pick your device in the toolbar combo (auto-detected) or set `SONICAKE_MIDI_ADDRESS=24:0`.
 
-Once connected, the two icon buttons beside BPM export the edit buffer to JSON and import a validated JSON file back into it. Import asks for confirmation, replaces the current edit buffer, and leaves the result unsaved until you save a slot.
+Once connected, the two icon buttons beside BPM export the edit buffer to JSON and import a validated JSON file back into it. Import asks for confirmation, replaces the current edit buffer, and leaves the result unsaved until you save a slot. See [docs/preset-files.md](docs/preset-files.md) for the format and validation rules.
+
+The toolbar pair on the right switches between **Presets** and the experimental **Jam Session** view. Opening Jam Session does not start audio: choose Input/Output, then press **Monitor**. The Pocket Master's USB audio input is preselected when available; see [docs/session.md](docs/session.md).
 
 CLI quick reference:
 
@@ -97,11 +100,11 @@ flatpak --user install flathub org.kde.Sdk//6.11 io.qt.PySide.BaseApp//6.11 org.
 flatpak run org.flatpak.Builder --user --install --force-clean build-dir packaging/flatpak/io.github.diegobloise.sonicake-manager-linux.yml
 ```
 
-USB-MIDI needs `/dev/snd/seq`; Flatpak has no dedicated sound-only device permission, so the manifest uses `--device=all`. The app does not request host filesystem access. The manifest has been built and smoke-tested locally (CLI runs; GUI imports with `QT_QPA_PLATFORM=offscreen`); it has not yet been submitted to Flathub. Other formats (AppImage, RPM, DEB) are planned.
+USB-MIDI needs `/dev/snd/seq`; Flatpak has no dedicated sound-only device permission, so the manifest uses `--device=all`. Jam Session's input/output lists come from QtMultimedia, which needs the PulseAudio/PipeWire socket: the manifest also declares `--socket=pulseaudio` — without it both lists stay empty and the Pocket Master never appears. No broad host filesystem permission is requested. The manifest has been built and smoke-tested locally (CLI runs, GUI imports with `QT_QPA_PLATFORM=offscreen`, and the Pocket Master is enumerated as input and output); it has not yet been submitted to Flathub. Other formats (AppImage, RPM, DEB) are planned.
 
 ## Protocol and data tables
 
-The wire format (uniform nibble expansion, CRC-8/SMBUS, BLE-style `8080` header) is documented in [docs/protocol.md](docs/protocol.md) and [docs/protocol-requests.md](docs/protocol-requests.md). Preset JSON export/import is described in [docs/preset-files.md](docs/preset-files.md). The effect/parameter tables in `src/sonicake_manager/data/` are packaged JSON derived from the documented payload catalog.
+The wire format (uniform nibble expansion, CRC-8/SMBUS, BLE-style `8080` header) is documented in [docs/protocol.md](docs/protocol.md) and [docs/protocol-requests.md](docs/protocol-requests.md). Preset JSON export/import is described in [docs/preset-files.md](docs/preset-files.md); the experimental Jam Session audio layer is described in [docs/session.md](docs/session.md). Repository layout, dependencies and packaging are in [docs/architecture.md](docs/architecture.md). The effect/parameter tables in `src/sonicake_manager/data/` are packaged JSON derived from the documented payload catalog.
 
 ## License
 
@@ -111,7 +114,7 @@ This project is independent and not affiliated with Sonicake.
 
 ## Screenshots
 
-The current-preset editor in different themes, captured from a Pocket Master:
+The current-preset editor in different themes, captured from a Pocket Master. These captures predate the current UI: the live build also has icon-only Import/Export buttons beside BPM and the Presets/Jam Session toolbar pair.
 
 ![Metal Riff theme](docs/screenshots/v0.2.0/editor-metal-aggressive.png)
 

@@ -63,5 +63,5 @@ bytes, CRC por pacote sobre `[total, seq, len] + chunk`), com ACK por pacote.
 
 Veja também:
 
-- [docs/protocol-requests.md](docs/protocol-requests.md)
-- [docs/protocol-writes.md](docs/protocol-writes.md)
+- [protocol-requests.md](protocol-requests.md)
+- [protocol-writes.md](protocol-writes.md)

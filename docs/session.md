@@ -26,6 +26,17 @@ switch.
   disabled placeholders with the tooltip `em desenvolvimento`. They contain no
   timers, players, pattern data, MIDI notes or audio generation.
 
+## Input and output devices
+
+The Input/Output combos are populated the first time **Monitor** is pressed;
+until then they are empty. A device whose name contains `Pocket` or `Sonicake`
+is preselected automatically when the audio server exposes it. If both lists
+are empty, check that PipeWire/PulseAudio (or JACK) is running. In the Flatpak
+build this also requires the `--socket=pulseaudio` permission: without it
+QtMultimedia cannot enumerate any device and the Pocket Master never appears.
+With no source or sink available, the status shows `No audio devices available.`
+and **Monitor** unchecks itself again.
+
 ## Audio backends and latency
 
 The **Audio backend** combo offers two engines:
@@ -51,5 +62,8 @@ SysEx preset editing is unchanged.
 
 ## Requirements
 
-`numpy` is a runtime dependency for pitch detection and metering. The Flatpak
-manifest no longer disables the BaseApp's NumPy runtime.
+`numpy` (declared in `pyproject.toml`) is a runtime dependency for pitch
+detection and metering. The Flatpak manifest no longer disables the BaseApp's
+NumPy runtime. JACK/PipeWire-JACK is optional: if it is unavailable, the Qt
+backend is selected automatically. MIDI SysEx preset editing works without an
+audio server; only Jam Session needs one.
