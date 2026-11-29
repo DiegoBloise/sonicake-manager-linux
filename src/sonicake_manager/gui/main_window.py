@@ -309,6 +309,9 @@ class MainWindow(QMainWindow):
 
     def _on_jam_session_toggled(self, checked: bool) -> None:
         if checked:
+            # Fill the device lists as soon as the view opens instead of
+            # waiting for the first Monitor press.
+            self.session.reload_devices()
             self.views.setCurrentWidget(self.session)
 
     def _on_presets_view_toggled(self, checked: bool) -> None:

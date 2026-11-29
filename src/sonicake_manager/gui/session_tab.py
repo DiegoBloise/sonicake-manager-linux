@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
+    QApplication,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -12,6 +13,8 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSlider,
     QSpinBox,
+    QStyle,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -59,6 +62,22 @@ class SessionTab(QWidget):
         self.backend_combo.setEnabled(self._jack_available)
         self.input_combo = WheelComboBox()
         self.output_combo = WheelComboBox()
+        # Device names vary wildly in length; pin all three combos to the same
+        # size so the form never grows one field when a long name is loaded.
+        combo_size = QSize(260, 30)
+        for combo in (self.backend_combo, self.input_combo, self.output_combo):
+            combo.setFixedSize(combo_size)
+
+        self.refresh_devices_button = QToolButton()
+        self.refresh_devices_button.setObjectName("sessionRefreshButton")
+        self.refresh_devices_button.setIcon(
+            QApplication.style().standardIcon(QStyle.StandardPixmap.SP_BrowserReload)
+        )
+        self.refresh_devices_button.setToolTip(t("session_refresh_devices"))
+        self.refresh_devices_button.setCursor(Qt.PointingHandCursor)
+        self.refresh_devices_button.setFixedSize(30, 30)
+        self.refresh_devices_button.clicked.connect(self.reload_devices)
+
         self.monitor_button = QPushButton(t("session_monitor"))
         self.monitor_button.setCheckable(True)
         # One control: checking it opens the device and starts monitoring.
@@ -82,14 +101,14 @@ class SessionTab(QWidget):
         self.latency_timer.setInterval(500)
         self.latency_timer.timeout.connect(self._update_latency)
 
+        output_row = QHBoxLayout()
+        output_row.addWidget(self.output_combo)
+        output_row.addWidget(self.refresh_devices_button)
+
         audio_form = QFormLayout()
         audio_form.addRow(t("session_backend"), self.backend_combo)
         audio_form.addRow(t("session_input"), self.input_combo)
-        audio_form.addRow(t("session_output"), self.output_combo)
-        gain_row = QHBoxLayout()
-        gain_row.addWidget(self.gain_slider, stretch=1)
-        gain_row.addWidget(self.gain_label)
-        audio_form.addRow(t("session_gain"), gain_row)
+        audio_form.addRow(t("session_output"), output_row)
 
         audio_group = QGroupBox(t("session_audio_group"))
         audio_layout = QVBoxLayout(audio_group)
@@ -253,20 +272,38 @@ class SessionTab(QWidget):
         self._uncheck_monitor()
         self._stop_audio()
 
-    def _load_devices(self) -> None:
+    def reload_devices(self, *, notify: bool = True) -> None:
+        """(Re)fill Input/Output from the audio server, keeping the selection."""
+        previous_input = self.input_combo.currentData()
+        previous_output = self.output_combo.currentData()
         self.input_combo.clear()
         self.output_combo.clear()
         for device in input_devices():
             self.input_combo.addItem(device.description(), device)
         for device in output_devices():
             self.output_combo.addItem(device.description(), device)
-        preferred = preferred_input()
-        if preferred is not None:
-            for index in range(self.input_combo.count()):
-                if self.input_combo.itemData(index).id() == preferred.id():
-                    self.input_combo.setCurrentIndex(index)
-                    break
+
+        def select(combo, previous) -> bool:
+            if previous is None:
+                return False
+            for index in range(combo.count()):
+                if combo.itemData(index).id() == previous.id():
+                    combo.setCurrentIndex(index)
+                    return True
+            return False
+
+        if not select(self.input_combo, previous_input):
+            preferred = preferred_input()
+            if preferred is not None:
+                select(self.input_combo, preferred)
+        select(self.output_combo, previous_output)
         self._devices_loaded = True
+        if notify:
+            self.status_message.emit(t("session_devices_reloaded"))
+
+    def _ensure_devices_loaded(self) -> None:
+        if not self._devices_loaded:
+            self.reload_devices(notify=False)
 
     # -- audio -----------------------------------------------------------------
 
@@ -277,8 +314,7 @@ class SessionTab(QWidget):
             self._stop_audio()
 
     def _start_audio(self) -> None:
-        if not self._devices_loaded:
-            self._load_devices()
+        self._ensure_devices_loaded()
         source = self.input_combo.currentData()
         sink = self.output_combo.currentData()
         if source is None or sink is None:
