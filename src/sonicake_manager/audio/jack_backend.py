@@ -152,7 +152,9 @@ class JackAudioEngine(QObject):
         status = ctypes.c_int(0)
         self._client = lib.jack_client_open(b"sonicake-manager", 0, ctypes.byref(status))
         if not self._client or status.value & 1:
-            raise RuntimeError("could not open a JACK client")
+            raise RuntimeError(
+                "could not open a JACK client (check the PipeWire/JACK server and its socket permission)"
+            )
 
         rate = int(lib.jack_get_sample_rate(self._client))
         self._capture = _CaptureBuffer(self, sample_rate=rate)

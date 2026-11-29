@@ -337,11 +337,12 @@ class SessionTab(QWidget):
             self.audio_status.setText(t("session_no_devices"))
             self._uncheck_monitor()
             return
+        fallback_reason: str | None = None
         try:
             self.engine.start(source, sink)
         except RuntimeError as exc:
             if self.backend_combo.currentData() == "jack":
-                self.audio_status.setText(t("session_backend_jack_error", message=exc))
+                fallback_reason = t("session_backend_jack_error", message=exc)
                 self.backend_combo.blockSignals(True)
                 self.backend_combo.setCurrentIndex(1)
                 self.backend_combo.blockSignals(False)
@@ -359,13 +360,19 @@ class SessionTab(QWidget):
                 self._notify_active()
                 return
         self._apply_audio_settings()
-        self.audio_status.setText(
-            f"{t('session_audio_live', source=source.description(), sink=sink.description())}"
-            f" · {self.backend_combo.currentText()}"
-        )
+        self._set_live_status(source, sink, fallback_reason)
         self.latency_timer.start()
         self._update_latency()
         self._notify_active()
+
+    def _set_live_status(self, source, sink, fallback_reason: str | None = None) -> None:
+        status = (
+            f"{t('session_audio_live', source=source.description(), sink=sink.description())}"
+            f" · {self.backend_combo.currentText()}"
+        )
+        if fallback_reason is not None:
+            status = f"{status} · {fallback_reason}"
+        self.audio_status.setText(status)
 
     def _stop_audio(self) -> None:
         if self.engine.active:

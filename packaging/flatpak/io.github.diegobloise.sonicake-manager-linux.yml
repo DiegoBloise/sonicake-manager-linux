@@ -20,6 +20,9 @@ finish-args:
   # QtMultimedia needs the PulseAudio/PipeWire socket or the input/output
   # lists stay empty (the Pocket Master disappears in Jam Session).
   - --socket=pulseaudio
+  # PipeWire-JACK connects to the native pipewire-0 socket; without it the
+  # JACK client cannot be opened and Jam Session silently falls back to Qt.
+  - --filesystem=xdg-run/pipewire-0
   # ALSA sequencer needs access to /dev/snd/seq. Flatpak has no dedicated
   # sound-only device permission, so USB-MIDI requires --device=all.
   - --device=all
