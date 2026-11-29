@@ -82,6 +82,7 @@ class SessionTab(QWidget):
         self.monitor_button.setCheckable(True)
         # One control: checking it opens the device and starts monitoring.
         self.monitor_button.setChecked(False)
+        self.monitor_button.setCursor(Qt.PointingHandCursor)
         self.monitor_button.setToolTip(t("session_monitor"))
         self.gain_slider = WheelSlider(Qt.Horizontal)
         self.gain_slider.setRange(0, 100)
@@ -96,6 +97,9 @@ class SessionTab(QWidget):
             meter.setTextVisible(False)
             meter.setFixedSize(18, 110)
         self.audio_status = QLabel(t("session_audio_idle"))
+        # A live status mentions both device names; wrap it so a long chain
+        # cannot widen the audio group and squeeze the tuner.
+        self.audio_status.setWordWrap(True)
         self.latency_label = QLabel(t("session_latency", ms=0))
         self.latency_timer = QTimer(self)
         self.latency_timer.setInterval(500)
@@ -112,15 +116,21 @@ class SessionTab(QWidget):
 
         audio_group = QGroupBox(t("session_audio_group"))
         audio_layout = QVBoxLayout(audio_group)
-        # Meters sit to the right of the backend/input/output/gain controls.
+        # Meters sit to the right of the backend/input/output combos.
         panes = QHBoxLayout()
         panes.addLayout(audio_form, stretch=1)
         panes.addLayout(self._meter_layout())
         audio_layout.addLayout(panes)
-        buttons = QHBoxLayout()
-        buttons.addWidget(self.monitor_button)
-        buttons.addStretch(1)
-        audio_layout.addLayout(buttons)
+
+        # Monitor and gain share one row below the meters so the switch stays
+        # high in the panel; latency/status readouts come last.
+        controls = QHBoxLayout()
+        controls.addWidget(self.monitor_button)
+        controls.addSpacing(10)
+        controls.addWidget(QLabel(t("session_gain")))
+        controls.addWidget(self.gain_slider, stretch=1)
+        controls.addWidget(self.gain_label)
+        audio_layout.addLayout(controls)
         audio_layout.addWidget(self.audio_status)
         audio_layout.addWidget(self.latency_label)
 
@@ -239,13 +249,19 @@ class SessionTab(QWidget):
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(8)
-        for meter, name in ((self.meter_left, "L"), (self.meter_right, "R")):
+        for meter, name, attribute in (
+            (self.meter_left, "L", "meter_left_label"),
+            (self.meter_right, "R", "meter_right_label"),
+        ):
             column = QVBoxLayout()
-            column.setSpacing(2)
+            column.setContentsMargins(0, 0, 0, 0)
+            column.setSpacing(0)
             column.addWidget(meter, alignment=Qt.AlignmentFlag.AlignHCenter)
             label = QLabel(name)
             label.setObjectName("meterChannel")
             label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            label.setFixedHeight(12)
+            setattr(self, attribute, label)
             column.addWidget(label)
             row.addLayout(column)
         return row
