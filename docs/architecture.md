@@ -72,6 +72,7 @@ docs/                  # documentação pública
 - **GUI:** Qt (PySide6) — mesma renderização em X11 e Wayland.
 - **Empacotamento:** Flatpak local com `org.kde.Platform//6.11` e
   `io.qt.PySide.BaseApp//6.11`. O manifesto pede `--device=all` (acesso ao
-  sequenciador ALSA) e `--socket=pulseaudio` (enumeração de entrada/saída
-  para Jam Session), sem permissão ampla de filesystem. AppImage e RPM/deb
-  são futuros; o manifesto ainda não foi publicado no Flathub.
+  sequenciador ALSA), `--socket=pulseaudio` (enumeração de entrada/saída)
+  e `xdg-run/pipewire-0` (cliente JACK de baixa latência), sem permissão
+  ampla de filesystem. AppImage e RPM/deb são futuros; o manifesto ainda não
+  foi publicado no Flathub.
